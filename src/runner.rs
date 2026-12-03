@@ -50,19 +50,7 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
         match ephemeral_action(existing.as_ref(), stored.as_ref().map(|s| s.ephemeral))? {
             EphemeralAction::Keep => return Ok(()),
             EphemeralAction::Replace => {
-                if tart::exists(name)? {
-                    if let Some(state) = stored.filter(|s| s.ephemeral) {
-                        let archive = logs_dir()
-                            .join(format!("{name}-{}.tar.gz", Utc::now().timestamp_millis()));
-                        provision::archive_logs(&state.ip, GUEST_USER, GUEST_PASS, &archive)?;
-                        println!("[{name}] diagnostics saved to {}", archive.display());
-                    }
-                    tart::stop(name);
-                    tart::try_delete(name)?;
-                }
-                if state_file(name).exists() {
-                    fs::remove_file(state_file(name))?;
-                }
+                remove_finished_vm(name, stored)?;
             }
         }
     } else if state_read(name)?.is_some_and(|s| s.ephemeral) {
@@ -165,6 +153,35 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
     Ok(())
 }
 
+fn remove_finished_vm(name: &str, stored: Option<StateFile>) -> Result<()> {
+    if tart::exists(name)? {
+        if let Some(state) = stored.filter(|s| s.ephemeral) {
+            let archive =
+                logs_dir().join(format!("{name}-{}.tar.gz", Utc::now().timestamp_millis()));
+            match provision::archive_logs(&state.ip, GUEST_USER, GUEST_PASS, &archive) {
+                Ok(()) => println!("[{name}] diagnostics saved to {}", archive.display()),
+                Err(error) => {
+                    eprintln!("[{name}] Cannot collect diagnostics: {error}. VM replacement will continue.");
+                    if archive.exists() {
+                        if let Err(error) = fs::remove_file(&archive) {
+                            eprintln!(
+                                "[{name}] Cannot remove incomplete archive {}: {error}",
+                                archive.display()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        tart::stop(name);
+        tart::try_delete(name)?;
+    }
+    if state_file(name).exists() {
+        fs::remove_file(state_file(name))?;
+    }
+    Ok(())
+}
+
 fn reclone_if_drifted(name: &str, image: &str, golden_fp: Option<&str>) -> Result<()> {
     if !tart::exists(name)? {
         return Ok(());
@@ -232,6 +249,92 @@ fn wait_for_online(org: &str, pat: &str, name: &str, timeout_s: u64) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+
+    #[test]
+    fn finished_vm_cleanup_survives_ssh_failure() {
+        if let Ok(status) = std::env::var("BAKERY_TEST_SSH_STATUS") {
+            let stored = state_read("macos-1").unwrap();
+            let delete_fails = std::env::var("BAKERY_TEST_DELETE_STATUS").unwrap() != "0";
+            assert_eq!(remove_finished_vm("macos-1", stored).is_err(), delete_fails);
+            assert_eq!(state_file("macos-1").exists(), delete_fails);
+            let archives: Vec<_> = fs::read_dir(logs_dir()).unwrap().collect();
+            assert_eq!(archives.len(), usize::from(status == "0"));
+            if status == "0" {
+                let archive = archives.into_iter().next().unwrap().unwrap().path();
+                assert_eq!(fs::read(archive).unwrap(), b"diagnostics");
+            }
+            return;
+        }
+
+        for (status, delete_status) in [("0", "0"), ("255", "0"), ("255", "1")] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            let bin = root.join("bin");
+            fs::create_dir(&bin).unwrap();
+            fs::create_dir(root.join("logs")).unwrap();
+            fs::create_dir(root.join("state")).unwrap();
+            fs::write(
+                root.join("state/macos-1.json"),
+                serde_json::json!({
+                    "name": "macos-1", "vm": "macos-1", "pid": 0,
+                    "ip": "192.0.2.1", "kind": "macos", "image": "macos",
+                    "group": "macos", "labels": [], "ephemeral": true,
+                    "started_at": "2026-12-02T06:48:28Z"
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let script = r#"#!/bin/sh
+name="${0##*/}"
+printf '%s %s\n' "$name" "$*" >> calls
+case "$name" in
+    ssh) printf diagnostics; exit "$BAKERY_TEST_SSH_STATUS" ;;
+    tart)
+        if [ "$1" = list ]; then
+            printf '[{"Name":"macos-1","Source":"local","State":"running"}]'
+        fi
+        if [ "$1" = delete ]; then exit "$BAKERY_TEST_DELETE_STATUS"; fi ;;
+esac
+"#;
+            for name in ["tart", "ssh"] {
+                let path = bin.join(name);
+                fs::write(&path, script).unwrap();
+                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let path = std::env::join_paths(
+                std::iter::once(bin)
+                    .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            )
+            .unwrap();
+            let result = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "runner::tests::finished_vm_cleanup_survives_ssh_failure",
+                    "--nocapture",
+                ])
+                .current_dir(root)
+                .env("PATH", path)
+                .env("BAKERY_TEST_SSH_STATUS", status)
+                .env("BAKERY_TEST_DELETE_STATUS", delete_status)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let calls = fs::read_to_string(root.join("calls")).unwrap();
+            assert!(calls.contains("admin@192.0.2.1"));
+            assert!(calls.contains("tart stop macos-1"));
+            assert!(calls.contains("tart delete macos-1"));
+            if status != "0" {
+                assert!(String::from_utf8_lossy(&result.stderr)
+                    .contains("VM replacement will continue."));
+            }
+        }
+    }
 
     fn runner(status: &str) -> github::Runner {
         github::Runner {
