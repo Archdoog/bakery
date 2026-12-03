@@ -15,6 +15,8 @@ pub struct Reserve {
     pub cpu: u32,
     #[serde(default = "default_reserve_mem")]
     pub memory_gb: u32,
+    #[serde(default = "default_reserve_disk")]
+    pub disk_gb: u32,
 }
 
 fn default_reserve_cpu() -> u32 {
@@ -24,11 +26,16 @@ fn default_reserve_mem() -> u32 {
     8
 }
 
+fn default_reserve_disk() -> u32 {
+    15
+}
+
 impl Default for Reserve {
     fn default() -> Self {
         Self {
             cpu: default_reserve_cpu(),
             memory_gb: default_reserve_mem(),
+            disk_gb: default_reserve_disk(),
         }
     }
 }

@@ -1,6 +1,10 @@
 # Guest readiness
 
 Both platforms check readiness before runner registration.
+Before Bakery clones an ephemeral macOS runner, it checks free space on the Tart VM volume.
+Set `host.reserve.disk_gb` to the minimum free space in GiB. The default is 15 GiB.
+Jobs can use more space after admission.
+
 Each guest must report the configured CPU count.
 macOS also checks physical memory against the configured allocation.
 Linux records `/proc/meminfo`, which excludes kernel reservations from usable memory.

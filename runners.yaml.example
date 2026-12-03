@@ -6,6 +6,7 @@ host:
   reserve:
     cpu: 2
     memory_gb: 8
+    disk_gb: 15
 
 runners:
   - name: macos

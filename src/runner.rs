@@ -8,7 +8,7 @@ use crate::{
     state::{state_file, state_read, state_write, StateFile},
     tart,
 };
-use anyhow::{bail, Result};
+use anyhow::{bail, ensure, Context, Result};
 use chrono::Utc;
 use std::{
     fs,
@@ -61,6 +61,12 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
     reclone_if_drifted(name, &g.image, golden_fp.as_deref())?;
 
     if !tart::exists(name)? {
+        if g.ephemeral && g.kind == crate::models::Kind::Macos {
+            let volume = tart::home().join("vms");
+            let free = fs4::available_space(&volume)
+                .with_context(|| format!("Cannot read free space on {}", volume.display()))?;
+            check_disk_space(free, cfg.reserve().disk_gb)?;
+        }
         println!("[{name}] cloning from {}", g.image);
         tart::clone(&g.image, name)?;
         tart::set_resources(
@@ -150,6 +156,16 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
         &build_state(g, name, pid, &guest_ip, golden_fp.as_deref()),
     )?;
     println!("[{name}] runner registered and online");
+    Ok(())
+}
+
+fn check_disk_space(free: u64, minimum_gib: u32) -> Result<()> {
+    let gib = 1 << 30;
+    ensure!(
+        free >= u64::from(minimum_gib) * gib,
+        "The Tart VM volume has {} GiB free. A new macOS runner needs at least {minimum_gib} GiB.",
+        free / gib
+    );
     Ok(())
 }
 
@@ -250,6 +266,14 @@ fn wait_for_online(org: &str, pat: &str, name: &str, timeout_s: u64) -> Result<b
 mod tests {
     use super::*;
     use std::{os::unix::fs::PermissionsExt, process::Command};
+
+    #[test]
+    fn disk_reserve_uses_available_bytes() {
+        let floor = 15 * (1 << 30);
+        assert!(check_disk_space(floor - 1, 15).is_err());
+        assert!(check_disk_space(floor, 15).is_ok());
+        assert!(check_disk_space(0, 0).is_ok());
+    }
 
     #[test]
     fn finished_vm_cleanup_survives_ssh_failure() {
