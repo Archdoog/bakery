@@ -3,10 +3,12 @@
 import json
 import os
 import platform
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -14,8 +16,39 @@ def run(*args, timeout=180):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
 
 
-def warm_simulators():
+def check_simulator_targets(targets, devices):
+    runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+    selected = set()
+    for target in targets:
+        version = target["version"]
+        names = set(target.get("devices", []))
+        found = set()
+        mounted = False
+        for runtime in runtimes:
+            identifier = runtime["identifier"]
+            if (not runtime["isAvailable"] or runtime["version"] != version
+                    or not identifier.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")):
+                continue
+            matches = [device for device in devices.get(identifier, []) if device["name"] in names]
+            if names and not matches:
+                continue
+            info = Path(runtime["bundlePath"]) / "Contents" / "Info.plist"
+            with info.open("rb") as stream:
+                if not plistlib.load(stream).get("CFBundleIdentifier"):
+                    raise RuntimeError(f"The runtime identifier is missing from {info}.")
+            mounted = True
+            found.update(device["name"] for device in matches)
+            selected.update(device["udid"] for device in matches)
+        if not mounted and not names:
+            raise RuntimeError(f"The configured iOS {version} runtime is unavailable.")
+        if names - found:
+            raise RuntimeError(f"Missing devices for iOS {version}: {sorted(names - found)}")
+    return selected
+
+
+def warm_simulators(targets=()):
     devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    selected = check_simulator_targets(targets, devices) if targets else set()
     for runtime, entries in devices.items():
         if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
             continue
@@ -26,6 +59,13 @@ def warm_simulators():
                 run("xcrun", "simctl", "boot", udid)
             try:
                 run("xcrun", "simctl", "bootstatus", udid, "-b")
+                if udid in selected:
+                    wait_for_host()
+                    with tempfile.TemporaryDirectory() as folder:
+                        screen = Path(folder) / "screen.png"
+                        run("xcrun", "simctl", "io", udid, "screenshot", str(screen))
+                        if not screen.is_file() or not screen.stat().st_size:
+                            raise RuntimeError(f"The simulator {udid} returned an empty screenshot.")
             finally:
                 run("xcrun", "simctl", "shutdown", udid)
 
@@ -70,10 +110,11 @@ def diagnostics():
             print(f"Cannot collect {args[0]} diagnostics: {error}", flush=True)
 
 
-def main(boot_only=False):
+def main(boot_only=False, bake=False):
     metadata = json.loads(os.environ.get("BAKERY_RUNNER_METADATA", "{}"))
     cpu = os.cpu_count()
-    details = {"phase": "boot" if boot_only else "admission", "configured": metadata, "actual_cpu": cpu, "os": platform.platform()}
+    phase = "bake" if bake else "boot" if boot_only else "admission"
+    details = {"phase": phase, "configured": metadata, "actual_cpu": cpu, "os": platform.platform()}
     if sys.platform == "darwin":
         memory = int(run("sysctl", "-n", "hw.memsize"))
         details.update(actual_memory_bytes=memory, boot=run("sysctl", "-n", "kern.boottime"),
@@ -88,7 +129,10 @@ def main(boot_only=False):
         if sys.platform == "darwin":
             if metadata and memory != metadata["memory_gb"] * 1024**3:
                 raise RuntimeError("Guest memory differs from the runner configuration. Recycle this runner.")
-            warm_simulators()
+            targets = metadata.get("simulators") or []
+            if bake:
+                targets = json.loads(Path("/tmp/bakery-tools.json").read_text()).get("simulators", [])
+            warm_simulators(targets)
         else:
             wait_for_linux_boot()
         if not boot_only:
@@ -99,8 +143,8 @@ def main(boot_only=False):
 
 if __name__ == "__main__":
     try:
-        main(boot_only=sys.argv[1:] == ["--boot-only"])
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        main(boot_only=sys.argv[1:] == ["--boot-only"], bake=sys.argv[1:] == ["--bake"])
+    except (OSError, ValueError, plistlib.InvalidFileException, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Runner readiness failed: {error}", file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError):
             for output in (error.stdout, error.stderr):

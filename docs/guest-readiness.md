@@ -5,7 +5,11 @@ Each guest must report the configured CPU count.
 macOS also checks physical memory against the configured allocation.
 Linux records `/proc/meminfo`, which excludes kernel reservations from usable memory.
 
-macOS initializes the selected iOS simulators.
+During the bake and before registration, macOS checks each configured iOS runtime for a readable bundle identifier.
+It checks that CoreSimulator lists each configured device.
+For each configured device, Bakery waits for boot completion and checks guest load while the device runs.
+It then captures a screenshot and shuts down the simulator.
+A missing device, load timeout, or failed capture stops readiness.
 Ubuntu waits for `cloud-init status --wait` when cloud-init is installed.
 It then waits for `systemctl is-system-running --wait`.
 
@@ -16,7 +20,7 @@ Ubuntu checks boot completion before installing runner dependencies and repeats 
 The startup log records failed services. A guest without cloud-init still requires systemd readiness.
 
 Both platforms require three load samples at or below twice the guest CPU count.
-Samples occur five seconds apart. The host recovery limit is fifteen minutes.
+Samples occur five seconds apart. Each load check has a fifteen-minute limit.
 A timeout stops provisioning. The watcher can replace the failed clone on its next attempt.
 
 `~/bakery-diagnostics/startup.log` records image identity, configured resources, actual resources, boot information, and resource diagnostics.
