@@ -280,15 +280,16 @@ fn is_shell_safe(b: u8) -> bool {
 /// # Errors
 /// Returns an error if SSH or the local file operation fails.
 pub fn archive_logs(host: &str, user: &str, password: &str, destination: &Path) -> Result<()> {
-    let file =
-        std::fs::File::create(destination).map_err(|source| ProvisionError::ArchiveFile {
-            path: destination.to_path_buf(),
-            source,
-        })?;
+    let archive_error = |source| ProvisionError::ArchiveFile {
+        path: destination.to_path_buf(),
+        source,
+    };
+    let temp = tempfile::NamedTempFile::new_in(destination.parent().unwrap_or(Path::new(".")))
+        .map_err(archive_error)?;
     let status = guest_command("ssh", password)
         .arg(format!("{user}@{host}"))
         .arg(ARCHIVE_LOGS_COMMAND)
-        .stdout(file)
+        .stdout(temp.as_file().try_clone().map_err(archive_error)?)
         .status()
         .map_err(|source| ProvisionError::Spawn {
             cmd: "ssh".into(),
@@ -300,6 +301,8 @@ pub fn archive_logs(host: &str, user: &str, password: &str, destination: &Path) 
             status,
         });
     }
+    temp.persist(destination)
+        .map_err(|error| archive_error(error.error))?;
     Ok(())
 }
 

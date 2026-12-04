@@ -163,14 +163,6 @@ fn remove_finished_vm(name: &str, stored: Option<StateFile>) -> Result<()> {
                 Ok(()) => println!("[{name}] diagnostics saved to {}", archive.display()),
                 Err(error) => {
                     eprintln!("[{name}] Cannot collect diagnostics: {error}. VM replacement will continue.");
-                    if archive.exists() {
-                        if let Err(error) = fs::remove_file(&archive) {
-                            eprintln!(
-                                "[{name}] Cannot remove incomplete archive {}: {error}",
-                                archive.display()
-                            );
-                        }
-                    }
                 }
             }
         }
@@ -290,7 +282,12 @@ mod tests {
 name="${0##*/}"
 printf '%s %s\n' "$name" "$*" >> calls
 case "$name" in
-    ssh) printf diagnostics; exit "$BAKERY_TEST_SSH_STATUS" ;;
+    ssh)
+        printf diagnostics
+        for archive in logs/*.tar.gz; do
+            [ -e "$archive" ] && exit 99
+        done
+        exit "$BAKERY_TEST_SSH_STATUS" ;;
     tart)
         if [ "$1" = list ]; then
             printf '[{"Name":"macos-1","Source":"local","State":"running"}]'
