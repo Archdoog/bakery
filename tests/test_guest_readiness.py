@@ -94,6 +94,36 @@ class ReadinessTests(unittest.TestCase):
                         readiness.warm_simulators([{"version": "27.2"}])
             self.assertEqual(calls, ["list", "bootstatus", "settle", "io", "shutdown"])
 
+    def test_cleanup_preserves_screenshot_failure(self):
+        devices = json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPhone", "udid": "phone", "state": "Booted"}]}})
+        screenshot_error = subprocess.CalledProcessError(1, "screenshot", stderr="Device is not booted")
+        shutdown_error = subprocess.CalledProcessError(149, "shutdown", stderr="Already shut down")
+        for final in (devices, devices.replace("Booted", "Shutdown"), subprocess.TimeoutExpired("list", 180)):
+            with self.subTest(final=final), \
+                 patch.object(readiness, "run", side_effect=[devices, "", screenshot_error, shutdown_error, final]), \
+                 patch.object(readiness, "check_simulator_targets", return_value={"phone"}), \
+                 patch.object(readiness, "wait_for_host"):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    readiness.warm_simulators([{"version": "27.2"}])
+            self.assertIs(raised.exception, screenshot_error)
+
+    def test_shutdown_error_requires_confirmed_shutdown_state(self):
+        for state in ("Shutdown", "Booted", None):
+            with self.subTest(state=state):
+                initial = json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+                    {"name": "iPhone", "udid": "phone", "state": "Booted"}]}})
+                final = json.dumps({"devices": {"runtime": [
+                    {"udid": "phone", "state": state}] if state else []}})
+                error = subprocess.CalledProcessError(149, "shutdown")
+                with patch.object(readiness, "run", side_effect=[initial, "", error, final]):
+                    if state == "Shutdown":
+                        readiness.warm_simulators()
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError) as raised:
+                            readiness.warm_simulators()
+                        self.assertIs(raised.exception, error)
+
     def test_configured_runtime_requires_mounted_bundle_and_selected_device(self):
         identifier = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
         target = [{"version": "27.2", "devices": ["iPhone"]}]
