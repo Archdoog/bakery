@@ -6,6 +6,9 @@ host:
   reserve:
     cpu: 2
     memory_gb: 8
+    # Minimum free space on the host Tart volume, in GiB, before an ephemeral macOS clone.
+    # This check does not reserve space for the job.
+    disk_gb: 15
 
 runners:
   - name: macos
