@@ -111,6 +111,7 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
     let metadata = serde_json::json!({
         "runner": name, "image": g.image, "golden_fingerprint": golden_fp,
         "cpu": g.resources.cpu, "memory_gb": g.resources.memory_gb,
+        "simulators": cfg.goldens.get(&g.image).map(|golden| &golden.simulators),
         "bakery_version": env!("CARGO_PKG_VERSION"),
     })
     .to_string();

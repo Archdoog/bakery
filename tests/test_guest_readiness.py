@@ -1,5 +1,8 @@
 import importlib.util
 import io
+import json
+import plistlib
+import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
 import subprocess
@@ -42,8 +45,9 @@ class ReadinessTests(unittest.TestCase):
 
     def test_initializes_only_ios_devices_and_leaves_them_shutdown(self):
         devices = '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone","udid":"phone","state":"Shutdown"}],"com.apple.CoreSimulator.SimRuntime.watchOS-27-2":[{"udid":"watch"}]}}'
-        with patch.object(readiness, "run", side_effect=[devices, "", "", ""]) as run:
+        with patch.object(readiness, "run", side_effect=[devices, "", "", ""]) as run, patch.object(readiness, "wait_for_host") as settle:
             readiness.warm_simulators()
+        settle.assert_not_called()
         self.assertEqual([call.args for call in run.call_args_list[1:]], [
             ("xcrun", "simctl", "boot", "phone"),
             ("xcrun", "simctl", "bootstatus", "phone", "-b"),
@@ -56,6 +60,59 @@ class ReadinessTests(unittest.TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 readiness.warm_simulators()
         self.assertEqual(run.call_args.args, ("xcrun", "simctl", "shutdown", "phone"))
+
+    def test_unsettled_simulator_blocks_admission_and_shuts_down(self):
+        devices = '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone","udid":"phone","state":"Shutdown"}]}}'
+        with patch.object(readiness, "run", side_effect=[devices, "", "", ""]) as run, patch.object(
+            readiness, "wait_for_host", side_effect=TimeoutError
+        ):
+            with self.assertRaises(TimeoutError):
+                with patch.object(readiness, "check_simulator_targets", return_value={"phone"}):
+                    readiness.warm_simulators([{"version": "27.2"}])
+        self.assertEqual(run.call_args.args, ("xcrun", "simctl", "shutdown", "phone"))
+
+    def test_selected_device_must_produce_a_screen_before_shutdown(self):
+        devices = '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone","udid":"phone","state":"Booted"}]}}'
+        for image in (b"", b"frame"):
+            calls = []
+
+            def simulate(*args):
+                calls.append(args[2])
+                if args[2] == "list":
+                    return devices
+                if args[2] == "io":
+                    Path(args[-1]).write_bytes(image)
+                return ""
+
+            with self.subTest(image=image), patch.object(readiness, "run", side_effect=simulate), patch.object(
+                readiness, "check_simulator_targets", return_value={"phone"}
+            ), patch.object(readiness, "wait_for_host", side_effect=lambda: calls.append("settle")):
+                if image:
+                    readiness.warm_simulators([{"version": "27.2"}])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "empty screenshot"):
+                        readiness.warm_simulators([{"version": "27.2"}])
+            self.assertEqual(calls, ["list", "bootstatus", "settle", "io", "shutdown"])
+
+    def test_configured_runtime_requires_mounted_bundle_and_selected_device(self):
+        identifier = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+        target = [{"version": "27.2", "devices": ["iPhone"]}]
+        with tempfile.TemporaryDirectory() as bundle:
+            runtime = {"identifier": identifier, "version": "27.2", "isAvailable": True, "bundlePath": bundle}
+            with patch.object(readiness, "run", return_value=json.dumps({"runtimes": [runtime]})):
+                contents = Path(bundle) / "Contents"
+                contents.mkdir()
+                info = contents / "Info.plist"
+                info.write_bytes(plistlib.dumps({}))
+                with self.assertRaisesRegex(RuntimeError, "identifier"):
+                    readiness.check_simulator_targets(target, {identifier: [{"name": "iPhone", "udid": "phone"}]})
+                info.write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+                with self.assertRaisesRegex(RuntimeError, "Missing devices"):
+                    readiness.check_simulator_targets(target, {})
+                self.assertEqual(readiness.check_simulator_targets(target, {identifier: [{"name": "iPhone", "udid": "phone"}]}), {"phone"})
+        with patch.object(readiness, "run", return_value='{"runtimes":[]}'):
+            with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                readiness.check_simulator_targets([{"version": "27.2"}], {})
 
     def test_resource_drift_prevents_simulator_initialization(self):
         with patch.object(readiness.sys, "platform", "darwin"), \
