@@ -46,6 +46,17 @@ def check_simulator_targets(targets, devices):
     return selected
 
 
+def shutdown_simulator(udid):
+    """Shut down the simulator with this UDID. Raise if shutdown cannot be confirmed."""
+    try:
+        run("xcrun", "simctl", "shutdown", udid)
+    except subprocess.CalledProcessError:
+        devices = json.loads(run("xcrun", "simctl", "list", "devices", "-j"))["devices"]
+        if not any(device["udid"] == udid and device["state"] == "Shutdown"
+                   for entries in devices.values() for device in entries):
+            raise
+
+
 def warm_simulators(targets=()):
     devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
     selected = check_simulator_targets(targets, devices) if targets else set()
@@ -67,7 +78,15 @@ def warm_simulators(targets=()):
                         if not screen.is_file() or not screen.stat().st_size:
                             raise RuntimeError(f"The simulator {udid} returned an empty screenshot.")
             finally:
-                run("xcrun", "simctl", "shutdown", udid)
+                readiness_failed = sys.exc_info()[0] is not None
+                try:
+                    shutdown_simulator(udid)
+                except Exception as error:
+                    if not readiness_failed:
+                        raise
+                    print(f"Simulator cleanup also failed: {error}", file=sys.stderr)
+                    if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+                        print(error.stderr, file=sys.stderr)
 
 
 def wait_for_host(timeout=900):
