@@ -11,6 +11,7 @@ readonly BAKE_CPU="${BAKE_CPU:-6}"
 readonly BAKE_MEM_MB="${BAKE_MEM_MB:-12288}"
 readonly BAKE_DISK_GB="${BAKE_DISK_GB:-180}"
 export BAKERY_XCODE_DONOR="bakery-xcode-donor-$$"
+readonly VALIDATION_VM="bakery-validation-$$"
 readonly GUEST_USER=admin
 readonly GUEST_PASS=admin
 readonly INSTALL_SCRIPT="$HERE/bake/macos-install.sh"
@@ -47,6 +48,7 @@ cleanup() {
     tart stop "$VM_NAME" >/dev/null 2>&1 || true
     wait_vm_exit
   fi
+  tart delete "$VALIDATION_VM" >/dev/null 2>&1 || true
   tart stop "$BAKERY_XCODE_DONOR" >/dev/null 2>&1 || true
   tart delete "$BAKERY_XCODE_DONOR" >/dev/null 2>&1 || true
   rm -f "$MANIFEST"
@@ -91,6 +93,7 @@ IP="$VM_IP"
 echo ">>> copying installer"
 scp_to "$IP" "$INSTALL_SCRIPT" "/tmp/macos-install.sh"
 
+scp_to "$IP" "$MANIFEST" /tmp/bakery-requested-tools.json
 "$BAKERY_BIN" prepare-tools "$IP" "$MANIFEST" "$SOURCE_IMAGE"
 scp_to "$IP" "$BAKERY_BIN" /tmp/bakery
 scp_to "$IP" "$MANIFEST" /tmp/bakery-tools.json
@@ -105,6 +108,14 @@ ssh_run "$IP" 'mkdir -p "$HOME/bakery-diagnostics"; set -o pipefail; python3 /tm
 
 echo ">>> shutting guest down"
 shutdown_vm
+
+echo ">>> validating a fresh golden clone"
+tart clone "$DEST_NAME" "$VALIDATION_VM"
+boot_vm "$VALIDATION_VM"
+# shellcheck disable=SC2016
+ssh_run "$VM_IP" 'set -o pipefail; python3 /tmp/bakery-readiness.py --validate-clone 2>&1 | tee "$HOME/bakery-diagnostics/clone-validation.log"'
+shutdown_vm
+tart delete "$VALIDATION_VM"
 PARTIAL_GOLDEN=""
 
 echo ">>> done. Golden VM: $DEST_NAME"

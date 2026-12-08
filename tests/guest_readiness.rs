@@ -10,7 +10,7 @@ fn guest_readiness_regressions() {
             "-s",
             "tests",
             "-p",
-            "test_guest_readiness.py"
+            "test_*.py"
         ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()

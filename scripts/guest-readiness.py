@@ -1,5 +1,6 @@
 """Wait for guest boot completion and host recovery before runner registration."""
 
+import hashlib
 import json
 import os
 import platform
@@ -16,8 +17,9 @@ def run(*args, timeout=180):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
 
 
-def check_simulator_targets(targets, devices):
-    runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+def check_simulator_targets(targets, devices, runtimes=None):
+    if runtimes is None:
+        runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
     selected = set()
     for target in targets:
         version = target["version"]
@@ -105,6 +107,84 @@ def wait_for_host(timeout=900):
         time.sleep(min(5, remaining))
 
 
+def simulator_inventory(targets):
+    devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+    check_simulator_targets(targets, devices, runtimes)
+    return {
+        "runtimes": sorted([
+            {key: runtime.get(key) for key in ("identifier", "version", "buildversion", "isAvailable", "bundlePath")}
+            for runtime in runtimes
+            if runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+        ], key=lambda runtime: runtime["identifier"]),
+        "devices": {runtime: sorted([
+            {key: device[key] for key in ("name", "udid")} for device in entries
+        ], key=lambda device: device["udid"])
+            for runtime, entries in devices.items()
+            if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")},
+    }
+
+
+def golden_configuration(tools):
+    xcodes = {}
+    for info in sorted(Path("/Applications").glob("Xcode*.app/Contents/Info.plist")):
+        with info.open("rb") as stream:
+            details = plistlib.load(stream)
+        xcodes[str(info)] = {key: details.get(key) for key in ("CFBundleShortVersionString", "CFBundleVersion")}
+    return {
+        "os": platform.platform(),
+        "xcode": run("xcodebuild", "-version"),
+        "developer_dir": run("xcode-select", "-p"),
+        "xcodes": xcodes,
+        "simulators": simulator_inventory(tools.get("simulators", [])),
+    }
+
+
+def validation_path():
+    return Path.home() / "bakery-diagnostics" / "golden-validation.json"
+
+
+def readiness_version():
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+def record_golden_validation(tools):
+    record = {
+        "readiness_version": readiness_version(),
+        "bakery_version": run("/tmp/bakery", "--version"),
+        "requested_tools": json.loads(Path("/tmp/bakery-requested-tools.json").read_text()),
+        "resolved_tools": tools,
+        "configuration": golden_configuration(tools),
+    }
+    path = validation_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record, sort_keys=True) + "\n")
+    temporary.replace(path)
+
+
+def check_golden_validation(metadata, required=False):
+    path = validation_path()
+    if not path.is_file():
+        if required:
+            raise RuntimeError("The golden validation record is missing. Rebuild the golden.")
+        print("No golden validation record. Bakery runs full readiness checks.", flush=True)
+        return None
+    record = json.loads(path.read_text())
+    if record.get("readiness_version") != readiness_version():
+        if required:
+            raise RuntimeError("The golden readiness version differs. Rebuild the golden.")
+        print("The golden readiness version differs. Bakery runs full readiness checks.", flush=True)
+        return None
+    expected = metadata.get("golden_tools")
+    if expected is not None and expected != record["requested_tools"]:
+        raise RuntimeError("The configured golden tools differ from the baked tools. Rebuild the golden.")
+    if golden_configuration(record["resolved_tools"]) != record["configuration"]:
+        raise RuntimeError("The guest tools differ from the validated golden. Rebuild the golden.")
+    print("Golden configuration matches the validation record.", flush=True)
+    return record
+
+
 def wait_for_linux_boot():
     if shutil.which("cloud-init"):
         print(run("cloud-init", "status", "--wait", timeout=900), flush=True)
@@ -129,10 +209,10 @@ def diagnostics():
             print(f"Cannot collect {args[0]} diagnostics: {error}", flush=True)
 
 
-def main(boot_only=False, bake=False):
+def main(boot_only=False, bake=False, validate_clone=False):
     metadata = json.loads(os.environ.get("BAKERY_RUNNER_METADATA", "{}"))
     cpu = os.cpu_count()
-    phase = "bake" if bake else "boot" if boot_only else "admission"
+    phase = "clone-validation" if validate_clone else "bake" if bake else "boot" if boot_only else "admission"
     details = {"phase": phase, "configured": metadata, "actual_cpu": cpu, "os": platform.platform()}
     if sys.platform == "darwin":
         memory = int(run("sysctl", "-n", "hw.memsize"))
@@ -150,19 +230,28 @@ def main(boot_only=False, bake=False):
                 raise RuntimeError("Guest memory differs from the runner configuration. Recycle this runner.")
             targets = metadata.get("simulators") or []
             if bake:
-                targets = json.loads(Path("/tmp/bakery-tools.json").read_text()).get("simulators", [])
-            warm_simulators(targets)
+                validation_path().unlink(missing_ok=True)
+                tools = json.loads(Path("/tmp/bakery-tools.json").read_text())
+                targets = tools.get("simulators", [])
+            validation = None if bake else check_golden_validation(metadata, required=validate_clone)
+            if validate_clone:
+                targets = validation["resolved_tools"].get("simulators", [])
+            if validation is None or validate_clone:
+                warm_simulators(targets)
         else:
             wait_for_linux_boot()
-        if not boot_only:
+        if not boot_only and (sys.platform != "darwin" or bake or validate_clone or validation is None):
             wait_for_host()
+        if bake:
+            record_golden_validation(tools)
     finally:
         diagnostics()
 
 
 if __name__ == "__main__":
     try:
-        main(boot_only=sys.argv[1:] == ["--boot-only"], bake=sys.argv[1:] == ["--bake"])
+        main(boot_only=sys.argv[1:] == ["--boot-only"], bake=sys.argv[1:] == ["--bake"],
+             validate_clone=sys.argv[1:] == ["--validate-clone"])
     except (OSError, ValueError, plistlib.InvalidFileException, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Runner readiness failed: {error}", file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError):
