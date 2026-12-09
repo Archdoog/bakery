@@ -155,6 +155,115 @@ class ReadinessTests(unittest.TestCase):
                 readiness.main()
         warm.assert_not_called()
 
+    def test_inventory_ignores_device_state_but_detects_runtime_and_device_changes(self):
+        runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+
+        def inventory(state="Shutdown", udid="phone", build="A"):
+            devices = {"devices": {runtime: [{"name": "iPhone", "udid": udid, "state": state}]}}
+            runtimes = {"runtimes": [{"identifier": runtime, "version": "27.2", "buildversion": build,
+                                     "isAvailable": True, "bundlePath": "/runtime"}]}
+            with patch.object(readiness, "run", side_effect=[json.dumps(devices), json.dumps(runtimes)]):
+                return readiness.simulator_inventory([])
+
+        original = inventory()
+        self.assertEqual(original, inventory(state="Booted"))
+        self.assertNotEqual(original, inventory(udid="replacement"))
+        self.assertNotEqual(original, inventory(build="B"))
+
+    def test_validation_record_preserves_requested_and_resolved_tools(self):
+        requested = {"xcodes": [], "simulators": []}
+        resolved = {"xcodes": ["27.2"], "simulators": []}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "golden-validation.json"
+            manifest = Path(folder) / "requested.json"
+            manifest.write_text(json.dumps(requested))
+            original_read = Path.read_text
+
+            def read(path, *args, **kwargs):
+                return original_read(manifest if str(path) == "/tmp/bakery-requested-tools.json" else path, *args, **kwargs)
+
+            with patch.object(readiness, "validation_path", return_value=path), \
+                 patch.object(readiness, "readiness_version", return_value="version"), \
+                 patch.object(readiness, "golden_configuration", return_value={"xcode": "27.2"}), \
+                 patch.object(readiness, "run", return_value="bakery 0.2.0"), \
+                 patch.object(Path, "read_text", read):
+                readiness.record_golden_validation(resolved)
+                record = readiness.check_golden_validation({"golden_tools": requested})
+                self.assertEqual(record["resolved_tools"], resolved)
+                self.assertEqual(record["bakery_version"], "bakery 0.2.0")
+                self.assertFalse(path.with_suffix(".tmp").exists())
+
+    def test_configuration_drift_blocks_admission(self):
+        tools = {"xcodes": ["27.2"], "simulators": []}
+        record = {"readiness_version": "version", "requested_tools": tools,
+                  "resolved_tools": tools, "configuration": {"xcode": "27.2"}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "golden-validation.json"
+            path.write_text(json.dumps(record))
+            for expected, actual in (({}, {"xcode": "27.2"}), (tools, {"xcode": "26.5"})):
+                with self.subTest(expected=expected, actual=actual), \
+                     patch.object(readiness, "validation_path", return_value=path), \
+                     patch.object(readiness, "readiness_version", return_value="version"), \
+                     patch.object(readiness, "golden_configuration", return_value=actual):
+                    with self.assertRaisesRegex(RuntimeError, "Rebuild the golden"):
+                        readiness.check_golden_validation({"golden_tools": expected})
+
+    def test_missing_or_stale_record_requires_full_checks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "golden-validation.json"
+            for contents in (None, {"readiness_version": "old"}):
+                if contents is not None:
+                    path.write_text(json.dumps(contents))
+                with self.subTest(contents=contents), \
+                     patch.object(readiness, "validation_path", return_value=path), \
+                     patch.object(readiness, "readiness_version", return_value="version"):
+                    self.assertIsNone(readiness.check_golden_validation({}))
+                    with self.assertRaisesRegex(RuntimeError, "Rebuild the golden"):
+                        readiness.check_golden_validation({}, required=True)
+
+    def test_validated_admission_skips_boot_and_load_checks_but_clone_validation_repeats_them(self):
+        targets = [{"version": "27.2", "devices": ["iPhone"]}]
+        record = {"resolved_tools": {"simulators": targets}}
+        for clone, validation in ((False, record), (True, record), (False, None)):
+            with self.subTest(clone=clone, validation=validation), \
+                 patch.object(readiness.sys, "platform", "darwin"), \
+                 patch.dict(readiness.os.environ, {"BAKERY_RUNNER_METADATA": '{"cpu":4,"memory_gb":12}'}), \
+                 patch.object(readiness.os, "cpu_count", return_value=4), \
+                 patch.object(readiness, "run", side_effect=[str(12 * 1024**3), "boot", "xcode"]), \
+                 patch.object(readiness, "diagnostics"), \
+                 patch.object(readiness, "check_golden_validation", return_value=validation) as check, \
+                 patch.object(readiness, "warm_simulators") as warm, \
+                 patch.object(readiness, "wait_for_host") as settle, \
+                 patch.object(readiness, "record_golden_validation") as record_validation:
+                readiness.main(validate_clone=clone)
+                self.assertEqual(check.call_args.kwargs, {"required": clone})
+                if clone:
+                    warm.assert_called_once_with(targets)
+                elif validation is None:
+                    warm.assert_called_once_with([])
+                else:
+                    warm.assert_not_called()
+                self.assertEqual(settle.call_count, int(clone or validation is None))
+                record_validation.assert_not_called()
+
+    def test_failed_bake_never_records_validation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "record.json"
+            path.write_text("old validation")
+            with patch.object(readiness.sys, "platform", "darwin"), \
+                 patch.dict(readiness.os.environ, {"BAKERY_RUNNER_METADATA": '{}'}), \
+                 patch.object(readiness, "run", side_effect=["1024", "boot", "xcode"]), \
+                 patch.object(readiness.Path, "read_text", return_value='{"simulators":[]}'), \
+                 patch.object(readiness, "validation_path", return_value=path), \
+                 patch.object(readiness, "diagnostics"), \
+                 patch.object(readiness, "warm_simulators"), \
+                 patch.object(readiness, "wait_for_host", side_effect=TimeoutError("load")), \
+                 patch.object(readiness, "record_golden_validation") as record:
+                with self.assertRaises(TimeoutError):
+                    readiness.main(bake=True)
+                record.assert_not_called()
+                self.assertFalse(path.exists())
+
     def test_linux_waits_for_cloud_init_and_systemd(self):
         with patch.object(readiness.shutil, "which", return_value="/usr/bin/cloud-init"), \
              patch.object(readiness, "run", side_effect=["done", "running"]) as run:
