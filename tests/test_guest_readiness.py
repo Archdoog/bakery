@@ -264,6 +264,38 @@ class ReadinessTests(unittest.TestCase):
                 record.assert_not_called()
                 self.assertFalse(path.exists())
 
+    def test_failed_macos_readiness_prints_catalogs_without_replacing_failure(self):
+        catalogs = [
+            ("xcrun", "simctl", "list", "runtimes", "-j"),
+            ("xcrun", "simctl", "list", "devices", "-j"),
+            ("xcrun", "simctl", "runtime", "list", "-j"),
+        ]
+        for catalog_error in (None, OSError("missing"), subprocess.TimeoutExpired("xcrun", 10)):
+            calls = []
+            failure = RuntimeError("Missing devices for iOS 27.2")
+
+            def collect(args, **kwargs):
+                calls.append(args)
+                if args == catalogs[0] and catalog_error:
+                    raise catalog_error
+                return subprocess.CompletedProcess(args, 1, "catalog output", "catalog error")
+
+            output = io.StringIO()
+            with self.subTest(catalog_error=catalog_error), redirect_stdout(output), \
+                 patch.object(readiness.sys, "platform", "darwin"), \
+                 patch.dict(readiness.os.environ, {"BAKERY_RUNNER_METADATA": '{}'}), \
+                 patch.object(readiness, "run", side_effect=["1024", "boot", "xcode"]), \
+                 patch.object(readiness, "check_golden_validation", return_value=None), \
+                 patch.object(readiness, "warm_simulators", side_effect=failure), \
+                 patch.object(readiness.subprocess, "run", side_effect=collect):
+                with self.assertRaises(RuntimeError) as raised:
+                    readiness.main()
+            self.assertIs(raised.exception, failure)
+            self.assertEqual([args for args in calls if args[0] == "xcrun"], catalogs)
+            self.assertIn("xcrun simctl runtime list -j", output.getvalue())
+            self.assertIn("catalog output", output.getvalue())
+            self.assertIn("catalog error", output.getvalue())
+
     def test_linux_waits_for_cloud_init_and_systemd(self):
         with patch.object(readiness.shutil, "which", return_value="/usr/bin/cloud-init"), \
              patch.object(readiness, "run", side_effect=["done", "running"]) as run:

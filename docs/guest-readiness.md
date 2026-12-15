@@ -49,4 +49,7 @@ A failed provisioning attempt retains its VM address so replacement can archive 
 Install the updated Bakery binary and scripts on each host before recycling idle runners.
 Rebuild the macOS golden to add bake initialization. Ubuntu needs no re-bake for these provisioning checks.
 The macOS golden also retains `~/bakery-diagnostics/bake.log`.
+
+If macOS readiness fails, the log includes simulator runtime, device, and runtime image catalogs.
+The bake prints these catalogs before it deletes the incomplete VM. Save the terminal output after a failed bake.
 App installation, simulator test preferences, and backend fixtures remain workflow responsibilities.

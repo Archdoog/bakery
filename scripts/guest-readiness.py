@@ -193,7 +193,7 @@ def wait_for_linux_boot():
     print(run("systemctl", "is-system-running", "--wait", timeout=900), flush=True)
 
 
-def diagnostics():
+def diagnostics(simulators=False):
     commands = (
         (("sysctl", "vm.loadavg", "vm.swapusage"), ("memory_pressure", "-Q"),
          ("ps", "-Ao", "pcpu,pmem,rss,comm", "-r"))
@@ -201,10 +201,18 @@ def diagnostics():
         (("uptime",), ("free", "-b"), ("systemctl", "--failed", "--no-pager"),
          ("ps", "-eo", "pcpu,pmem,rss,comm", "--sort=-pcpu"))
     )
+    if simulators and sys.platform == "darwin":
+        commands += (("xcrun", "simctl", "list", "runtimes", "-j"),
+                     ("xcrun", "simctl", "list", "devices", "-j"),
+                     ("xcrun", "simctl", "runtime", "list", "-j"))
     for args in commands:
         try:
+            if args[0] == "xcrun":
+                print("Diagnostics: " + " ".join(args), flush=True)
             result = subprocess.run(args, capture_output=True, text=True, timeout=10)
             print(result.stdout if args[0] != "ps" else "\n".join(result.stdout.splitlines()[:9]), flush=True)
+            if result.returncode and result.stderr:
+                print(result.stderr, flush=True)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f"Cannot collect {args[0]} diagnostics: {error}", flush=True)
 
@@ -245,7 +253,7 @@ def main(boot_only=False, bake=False, validate_clone=False):
         if bake:
             record_golden_validation(tools)
     finally:
-        diagnostics()
+        diagnostics(simulators=sys.exc_info()[0] is not None)
 
 
 if __name__ == "__main__":
