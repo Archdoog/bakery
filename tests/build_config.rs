@@ -6,6 +6,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn version_succeeds_without_a_command_or_fleet_configuration() {
+    let output = Command::new(env!("CARGO_BIN_EXE_bakery"))
+        .arg("--version")
+        .current_dir(std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!("bakery ", env!("CARGO_PKG_VERSION"))
+    );
+}
+
 struct Workspace(PathBuf);
 
 impl Workspace {

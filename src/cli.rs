@@ -7,6 +7,7 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "bakery",
+    version,
     about = "Tart-backed GitHub Actions runner fleet for a single host."
 )]
 pub(crate) struct Cli {
