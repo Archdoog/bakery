@@ -294,7 +294,15 @@ fn install_simulators(specs: &[SimulatorConfig], run: &mut Run<'_>) -> Result<()
             )?;
             for attempt in 0..15 {
                 catalog = runtimes(run)?;
-                if catalog.iter().any(|runtime| matches(runtime, spec)) {
+                if catalog.iter().any(|runtime| {
+                    matches(runtime, spec)
+                        && spec.devices.iter().all(|name| {
+                            runtime
+                                .supported_device_types
+                                .iter()
+                                .any(|device| &device.name == name)
+                        })
+                }) {
                     break;
                 }
                 if attempt < 14 {
@@ -549,6 +557,43 @@ mod tests {
             .position(|call| call == "simctl runtime delete remove")
             .unwrap();
         assert!(create < remove);
+    }
+
+    #[test]
+    fn fresh_runtime_waits_for_device_profiles_before_cleanup() {
+        let spec = SimulatorConfig {
+            version: "27.2".into(),
+            devices: vec!["iPhone 17 Pro Max".into()],
+        };
+        let mut reads = 0;
+        let mut created = false;
+        install_simulators(&[spec], &mut |_, args| {
+            Ok(match args {
+                ["simctl", "list", "runtimes", "-j"] => {
+                    reads += 1;
+                    let mut catalog: serde_json::Value = serde_json::from_str(
+                        &runtime_catalog().replace("iPhone 17", "iPhone 17 Pro Max"),
+                    )?;
+                    if reads == 1 {
+                        catalog["runtimes"] = json!([]);
+                    } else if reads == 2 {
+                        catalog["runtimes"][0]["supportedDeviceTypes"] = json!([]);
+                    }
+                    catalog.to_string()
+                }
+                ["simctl", "runtime", "list", "-j"] => {
+                    json!({"keep": {"build": "24C1"}}).to_string()
+                }
+                ["simctl", "create", "iPhone 17 Pro Max", "phone", _] => {
+                    created = true;
+                    String::new()
+                }
+                _ => String::new(),
+            })
+        })
+        .unwrap();
+        assert!(created);
+        assert_eq!(reads, 3);
     }
 
     #[test]
