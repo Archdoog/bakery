@@ -19,12 +19,16 @@ A missing device, load timeout, or failed capture stops the bake.
 The bake records the requested tools, resolved tools, Bakery version, and readiness script hash.
 The record also includes the macOS version, installed Xcode versions, active Xcode, iOS runtimes, and simulator devices.
 The guest stores this record at `~/bakery-diagnostics/golden-validation.json`.
+
 After shutdown, Bakery creates a temporary clone and repeats the full checks in that clone.
+Bakery copies the readiness script into the clone after boot.
 The build succeeds only after clone validation succeeds. A failed build deletes the incomplete golden and temporary clone.
 
 Before registration, each macOS runner compares its configured tools and installed tools with the validation record.
 A match skips simulator boots, screenshots, and load settling.
 A configuration change or installed tool change stops registration with a rebuild message.
+Runtime mount paths can change between boots and do not count as tool changes.
+
 CPU and memory checks still apply to each runner.
 Goldens without a record, or with a different readiness script hash, use the full startup checks.
 Rebuild these goldens to enable the shorter startup checks.

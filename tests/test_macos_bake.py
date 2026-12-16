@@ -20,9 +20,11 @@ class MacosBakeTests(unittest.TestCase):
             binary = workspace / "bin"
             binary.mkdir()
             for command, body in {
-                "tart": '[[ "$1" != ip ]] || echo 192.0.2.1\n',
-                "ssh": 'if [[ -n "$FAIL_PHASE" && "${@: -1}" == *"$FAIL_PHASE"* ]]; then exit 42; fi\n',
-                "scp": "",
+                "tart": 'if [[ "$1" == clone && "$2" == test-golden ]]; then rm -f "$READINESS_SCRIPT"; fi\n'
+                        '[[ "$1" != ip ]] || echo 192.0.2.1\n',
+                "ssh": 'if [[ -n "$FAIL_PHASE" && "${@: -1}" == *"$FAIL_PHASE"* ]]; then exit 42; fi\n'
+                       'if [[ "${@: -1}" == *"--validate-clone"* && ! -f "$READINESS_SCRIPT" ]]; then exit 2; fi\n',
+                "scp": 'if [[ "${@: -1}" == *":/tmp/bakery-readiness.py" ]]; then touch "$READINESS_SCRIPT"; fi\n',
                 "bakery": "",
             }.items():
                 path = binary / command
@@ -30,7 +32,7 @@ class MacosBakeTests(unittest.TestCase):
                 path.chmod(0o755)
             env = dict(os.environ, PATH=f"{binary}:{os.environ['PATH']}",
                        BAKERY_BIN=str(binary / "bakery"), BAKERY_TOOLS_JSON='{"simulators":[]}',
-                       COMMAND_LOG=str(log), FAIL_PHASE=failure)
+                       COMMAND_LOG=str(log), FAIL_PHASE=failure, READINESS_SCRIPT=str(workspace / "readiness.py"))
             result = subprocess.run(["bash", str(scripts / "bake-macos.sh"), "test-golden"],
                                     env=env, capture_output=True, text=True, timeout=15)
             return result, log.read_text().splitlines()

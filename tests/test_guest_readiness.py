@@ -91,6 +91,11 @@ class ReadinessTests(unittest.TestCase):
                         self.assertEqual(clock[0], 5)
                         self.assertIn(("xcrun", "simctl", "io", "phone", "screenshot"), [call[:-1] for call in calls])
                         self.assertEqual(calls[-1], ("xcrun", "simctl", "shutdown", "phone"))
+                        clock[0] = 0
+                        calls.clear()
+                        inventory = readiness.simulator_inventory(targets)
+                        self.assertEqual(clock[0], 5)
+                        self.assertEqual(inventory["devices"][identifier], [{"name": "iPhone 17 Pro Max", "udid": "phone"}])
                     else:
                         with self.assertRaisesRegex(RuntimeError, "Missing devices"):
                             readiness.warm_simulators(targets)
@@ -198,18 +203,19 @@ class ReadinessTests(unittest.TestCase):
                 readiness.main()
         warm.assert_not_called()
 
-    def test_inventory_ignores_device_state_but_detects_runtime_and_device_changes(self):
+    def test_inventory_ignores_device_state_and_mount_path_but_detects_tool_changes(self):
         runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 
-        def inventory(state="Shutdown", udid="phone", build="A"):
+        def inventory(state="Shutdown", udid="phone", build="A", bundle_path="/runtime"):
             devices = {"devices": {runtime: [{"name": "iPhone", "udid": udid, "state": state}]}}
             runtimes = {"runtimes": [{"identifier": runtime, "version": "27.2", "buildversion": build,
-                                     "isAvailable": True, "bundlePath": "/runtime"}]}
+                                     "isAvailable": True, "bundlePath": bundle_path}]}
             with patch.object(readiness, "run", side_effect=[json.dumps(devices), json.dumps(runtimes)]):
                 return readiness.simulator_inventory([])
 
         original = inventory()
         self.assertEqual(original, inventory(state="Booted"))
+        self.assertEqual(original, inventory(bundle_path="/different-mount/runtime"))
         self.assertNotEqual(original, inventory(udid="replacement"))
         self.assertNotEqual(original, inventory(build="B"))
 

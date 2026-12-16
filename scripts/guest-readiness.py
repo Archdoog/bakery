@@ -17,9 +17,8 @@ def run(*args, timeout=180):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
 
 
-def check_simulator_targets(targets, devices, runtimes=None):
-    if runtimes is None:
-        runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
+def check_simulator_targets(targets, devices):
+    runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
     selected = set()
     for target in targets:
         version = target["version"]
@@ -59,19 +58,24 @@ def shutdown_simulator(udid):
             raise
 
 
-def warm_simulators(targets=()):
+def simulator_devices(targets):
+    """Return available devices and selected UDIDs when all targets are available."""
     deadline = time.monotonic() + 180
     while True:
         devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
         try:
             selected = check_simulator_targets(targets, devices) if targets else set()
-            break
+            return devices, selected
         except RuntimeError as error:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise
             print(f"Wait for simulator catalog: {error}", flush=True)
             time.sleep(min(5, remaining))
+
+
+def warm_simulators(targets=()):
+    devices, selected = simulator_devices(targets)
     for runtime, entries in devices.items():
         if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
             continue
@@ -118,12 +122,11 @@ def wait_for_host(timeout=900):
 
 
 def simulator_inventory(targets):
-    devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    devices, _ = simulator_devices(targets)
     runtimes = json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]
-    check_simulator_targets(targets, devices, runtimes)
     return {
         "runtimes": sorted([
-            {key: runtime.get(key) for key in ("identifier", "version", "buildversion", "isAvailable", "bundlePath")}
+            {key: runtime.get(key) for key in ("identifier", "version", "buildversion", "isAvailable")}
             for runtime in runtimes
             if runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
         ], key=lambda runtime: runtime["identifier"]),

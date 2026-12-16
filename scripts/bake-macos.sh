@@ -112,6 +112,7 @@ shutdown_vm
 echo ">>> validating a fresh golden clone"
 tart clone "$DEST_NAME" "$VALIDATION_VM"
 boot_vm "$VALIDATION_VM"
+scp_to "$VM_IP" "$HERE/guest-readiness.py" /tmp/bakery-readiness.py
 # shellcheck disable=SC2016
 ssh_run "$VM_IP" 'set -o pipefail; python3 /tmp/bakery-readiness.py --validate-clone 2>&1 | tee "$HOME/bakery-diagnostics/clone-validation.log"'
 shutdown_vm
