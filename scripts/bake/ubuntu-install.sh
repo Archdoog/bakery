@@ -34,8 +34,9 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 echo ">>> just (prebuilt aarch64 binary)"
 # Upstream installer picks the right target; --to a PATH-included dir.
+just_release=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/casey/just/releases/latest)
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh \
-  | bash -s -- --to "$HOME/.cargo/bin" >/dev/null
+  | bash -s -- --tag "${just_release##*/}" --to "$HOME/.cargo/bin" >/dev/null
 
 # GitHub-hosted images ship /opt/hostedtoolcache owned by the runner user;
 # setup-ruby/setup-go/setup-python hardcode that path and EACCES on a vanilla
