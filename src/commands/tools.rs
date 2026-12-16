@@ -275,6 +275,10 @@ fn matches(runtime: &Runtime, spec: &SimulatorConfig) -> bool {
             .identifier
             .starts_with("com.apple.CoreSimulator.SimRuntime.iOS-")
         && runtime.version == spec.version
+        && spec
+            .build
+            .as_deref()
+            .is_none_or(|build| runtime.buildversion == build)
 }
 
 fn install_simulators(specs: &[SimulatorConfig], run: &mut Run<'_>) -> Result<()> {
@@ -287,22 +291,14 @@ fn install_simulators(specs: &[SimulatorConfig], run: &mut Run<'_>) -> Result<()
                     "-downloadPlatform",
                     "iOS",
                     "-buildVersion",
-                    &spec.version,
+                    spec.build.as_deref().unwrap_or(&spec.version),
                     "-architectureVariant",
                     "arm64",
                 ],
             )?;
             for attempt in 0..15 {
                 catalog = runtimes(run)?;
-                if catalog.iter().any(|runtime| {
-                    matches(runtime, spec)
-                        && spec.devices.iter().all(|name| {
-                            runtime
-                                .supported_device_types
-                                .iter()
-                                .any(|device| &device.name == name)
-                        })
-                }) {
+                if catalog.iter().any(|runtime| matches(runtime, spec)) {
                     break;
                 }
                 if attempt < 14 {
@@ -341,7 +337,7 @@ fn install_simulators(specs: &[SimulatorConfig], run: &mut Run<'_>) -> Result<()
                         .map(|device| (*runtime, device))
                 })
                 .with_context(|| {
-                    format!("Device {name:?} does not support iOS {}", spec.version)
+                    format!("Device {name:?} does not support iOS {}. Pin a compatible simulator build in runners.yaml.", spec.version)
                 })?;
             builds.insert(runtime.buildversion.clone());
             devices.push((name, device.identifier.clone(), runtime.identifier.clone()));
@@ -523,6 +519,7 @@ mod tests {
     fn simulator_devices_initialize_before_unselected_images_are_removed() {
         let spec = SimulatorConfig {
             version: "27.2".into(),
+            build: None,
             devices: vec!["iPhone 17".into()],
         };
         let mut calls = Vec::new();
@@ -560,40 +557,54 @@ mod tests {
     }
 
     #[test]
-    fn fresh_runtime_waits_for_device_profiles_before_cleanup() {
+    fn pinned_build_downloads_the_generic_runtime_when_a_device_variant_is_installed() {
         let spec = SimulatorConfig {
             version: "27.2".into(),
+            build: Some("24B8117".into()),
             devices: vec!["iPhone 17 Pro Max".into()],
         };
-        let mut reads = 0;
+        let mut downloaded = false;
         let mut created = false;
-        install_simulators(&[spec], &mut |_, args| {
+        let mut removed_variant = false;
+        install_simulators(&[spec], &mut |program, args| {
+            if program == "xcodebuild" {
+                assert!(args.windows(2).any(|pair| pair == ["-buildVersion", "24B8117"]));
+                downloaded = true;
+            }
             Ok(match args {
                 ["simctl", "list", "runtimes", "-j"] => {
-                    reads += 1;
-                    let mut catalog: serde_json::Value = serde_json::from_str(
+                    let mut generic: serde_json::Value = serde_json::from_str(
                         &runtime_catalog().replace("iPhone 17", "iPhone 17 Pro Max"),
                     )?;
-                    if reads == 1 {
-                        catalog["runtimes"] = json!([]);
-                    } else if reads == 2 {
-                        catalog["runtimes"][0]["supportedDeviceTypes"] = json!([]);
+                    generic["runtimes"][0]["buildversion"] = json!("24B8117");
+                    let variant = json!({
+                        "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4",
+                        "version": "27.2", "buildversion": "24B91016s", "isAvailable": true,
+                        "supportedDeviceTypes": [{"identifier": "duo", "name": "iPhone Duo"}]
+                    });
+                    if downloaded {
+                        generic["runtimes"].as_array_mut().unwrap().push(variant);
+                        generic.to_string()
+                    } else {
+                        json!({"runtimes": [variant]}).to_string()
                     }
-                    catalog.to_string()
                 }
                 ["simctl", "runtime", "list", "-j"] => {
-                    json!({"keep": {"build": "24C1"}}).to_string()
+                    json!({"generic": {"build": "24B8117"}, "variant": {"build": "24B91016s"}}).to_string()
                 }
-                ["simctl", "create", "iPhone 17 Pro Max", "phone", _] => {
+                ["simctl", "create", "iPhone 17 Pro Max", "phone", "com.apple.CoreSimulator.SimRuntime.iOS-27-2"] => {
                     created = true;
                     String::new()
                 }
+                ["simctl", "runtime", "delete", "variant"] => {
+                    removed_variant = true;
+                    String::new()
+                }
+                ["simctl", "runtime", "delete", "generic"] => panic!("The selected build must remain installed"),
                 _ => String::new(),
             })
-        })
-        .unwrap();
-        assert!(created);
-        assert_eq!(reads, 3);
+        }).unwrap();
+        assert!(downloaded && created && removed_variant);
     }
 
     #[test]
@@ -601,6 +612,7 @@ mod tests {
         for (version, name) in [("27.2", "unknown"), ("18.6", "iPhone 17")] {
             let spec = SimulatorConfig {
                 version: version.into(),
+                build: None,
                 devices: vec![name.into()],
             };
             let mut downloaded = false;

@@ -102,6 +102,22 @@ class ReadinessTests(unittest.TestCase):
                         self.assertEqual(clock[0], 180)
                         self.assertFalse(any(call[2] == "boot" for call in calls))
 
+    def test_pinned_build_rejects_another_build_with_the_same_ios_version(self):
+        identifier = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+        target = {"version": "27.2", "build": "24B8117", "devices": ["iPhone 17 Pro Max"]}
+        devices = {identifier: [{"name": "iPhone 17 Pro Max", "udid": "phone"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            contents = Path(folder) / "Contents"
+            contents.mkdir()
+            (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+            runtime = {"identifier": identifier, "version": "27.2", "buildversion": "24B91016s",
+                       "isAvailable": True, "bundlePath": folder}
+            with patch.object(readiness, "run", side_effect=lambda *args: json.dumps({"runtimes": [runtime]})):
+                with self.assertRaisesRegex(RuntimeError, "Missing devices"):
+                    readiness.check_simulator_targets([target], devices)
+                runtime["buildversion"] = "24B8117"
+                self.assertEqual(readiness.check_simulator_targets([target], devices), {"phone"})
+
     def test_failed_boot_completion_still_shuts_down_simulator(self):
         devices = '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone","udid":"phone","state":"Booted"}]}}'
         with patch.object(readiness, "run", side_effect=[devices, subprocess.TimeoutExpired("bootstatus", 180), ""]) as run:

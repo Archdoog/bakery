@@ -17,6 +17,7 @@ goldens:
     xcodes: ["27.2", "26.5"]
     simulators:
       - version: "27.2"
+        build: "24B8117"
         devices: ["iPhone 17 Pro Max"]
     android_packages:
       - emulator
@@ -33,6 +34,12 @@ A custom root with no Xcode override gets Xcode from the latest default root.
 See [Golden images](golden-images.md) for root selection.
 
 Each simulator entry selects an iOS runtime. Device names come from that runtime's catalog.
+
+`build` optionally pins the Apple runtime build passed to `xcodebuild -buildVersion`.
+Use a build pin when an iOS version has multiple device variants.
+For example, the iOS 27.2 build `24B91016s` supports iPhone Duo, while `24B8117` supports iPhone 17 Pro Max.
+Bakery matches both the version and the build during installation and clone validation.
+Without `build`, Xcode resolves the version to a build.
 
 Omit `devices` to install only the runtime. Omit `simulators` to install neither runtimes nor devices.
 

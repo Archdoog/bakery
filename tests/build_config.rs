@@ -77,7 +77,7 @@ impl Drop for Workspace {
 #[test]
 fn custom_config_and_destination_select_the_matching_golden() {
     let workspace = Workspace::new();
-    fs::write(workspace.0.join("custom.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\ngoldens:\n  macos:\n    simulators: []\n  mobile:\n    simulators:\n      - {version: '18.6'}\n").unwrap();
+    fs::write(workspace.0.join("custom.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\ngoldens:\n  macos:\n    simulators: []\n  mobile:\n    simulators:\n      - {version: '18.6', build: '22G86'}\n").unwrap();
     let result = workspace.run(&["-c", "custom.yaml", "build", "macos", "--as", "mobile"]);
     assert!(result.status.success(), "{:?}", result);
     let received = fs::read_to_string(workspace.0.join("received.txt")).unwrap();
@@ -85,6 +85,7 @@ fn custom_config_and_destination_select_the_matching_golden() {
     assert_eq!(destination, "mobile");
     let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
     assert_eq!(manifest["simulators"][0]["version"], "18.6");
+    assert_eq!(manifest["simulators"][0]["build"], "22G86");
 }
 
 #[test]
