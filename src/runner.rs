@@ -111,7 +111,7 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
         }
     }
 
-    let runner_version = github::resolve_runner_version(&cfg.runner_version, pat)?;
+    let runner_version = &cfg.runner_version;
     println!("[{name}] provisioning runner version {runner_version}");
     let token = github::registration_token(&cfg.github.org, pat)?;
     let metadata = serde_json::json!({
@@ -136,7 +136,7 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
         name,
         labels: &g.labels,
         ephemeral: g.ephemeral,
-        runner_version: &runner_version,
+        runner_version,
         metadata: &metadata,
         scripts_dir: &scripts_dir(),
     })?;

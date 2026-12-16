@@ -35,6 +35,11 @@ impl Workspace {
             fs::write(&script, "#!/bin/bash\nprintf '%s\\n%s\\n' \"$1\" \"${BAKERY_TOOLS_JSON:-}\" > received.txt\n").unwrap();
             fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
         }
+        fs::write(
+            root.join("runners.yaml"),
+            "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\n",
+        )
+        .unwrap();
         Self(root)
     }
 
@@ -72,7 +77,7 @@ impl Drop for Workspace {
 #[test]
 fn custom_config_and_destination_select_the_matching_golden() {
     let workspace = Workspace::new();
-    fs::write(workspace.0.join("custom.yaml"), "github: {org: test}\nrunners: []\ngoldens:\n  macos:\n    simulators: []\n  mobile:\n    simulators:\n      - {version: '18.6'}\n").unwrap();
+    fs::write(workspace.0.join("custom.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\ngoldens:\n  macos:\n    simulators: []\n  mobile:\n    simulators:\n      - {version: '18.6'}\n").unwrap();
     let result = workspace.run(&["-c", "custom.yaml", "build", "macos", "--as", "mobile"]);
     assert!(result.status.success(), "{:?}", result);
     let received = fs::read_to_string(workspace.0.join("received.txt")).unwrap();
@@ -87,7 +92,7 @@ fn omitted_golden_passes_an_empty_selection() {
     let workspace = Workspace::new();
     fs::write(
         workspace.0.join("runners.yaml"),
-        "github: {org: test}\nrunners: []\n",
+        "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\n",
     )
     .unwrap();
     let output = workspace.run(&["build", "macos"]);
@@ -109,7 +114,7 @@ fn invalid_configuration_stops_before_running_the_script() {
     let workspace = Workspace::new();
     fs::write(
         workspace.0.join("runners.yaml"),
-        "github: {org: test}\nrunners: []\ngoldens: {macos: {simulators: [{version: 'bad'}]}}\n",
+        "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\ngoldens: {macos: {simulators: [{version: 'bad'}]}}\n",
     )
     .unwrap();
     assert!(!workspace.run(&["build", "macos"]).status.success());
@@ -117,18 +122,17 @@ fn invalid_configuration_stops_before_running_the_script() {
 }
 
 #[test]
-fn listing_and_linux_builds_do_not_require_configuration() {
+fn listing_does_not_require_configuration() {
     let workspace = Workspace::new();
+    fs::remove_file(workspace.0.join("runners.yaml")).unwrap();
     assert!(workspace.run(&["build"]).status.success());
-    assert!(workspace.run(&["build", "ubuntu"]).status.success());
-    assert!(workspace.run(&["build", "macos"]).status.success());
 }
 
 #[test]
 fn root_images_apply_to_both_bakes() {
     let workspace = Workspace::new();
     workspace.record_root();
-    fs::write(workspace.0.join("runners.yaml"), "github: {org: test}\nrunners: []\nroot_images: {macos: 'ghcr.io/example/macos', ubuntu: 'registry.example:5000/ubuntu'}\ngoldens: {macos: {xcodes: ['27.2']}}\n").unwrap();
+    fs::write(workspace.0.join("runners.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\nroot_images: {macos: 'ghcr.io/example/macos', ubuntu: 'registry.example:5000/ubuntu'}\ngoldens: {macos: {xcodes: ['27.2']}}\n").unwrap();
     assert!(workspace.run(&["build", "macos"]).status.success());
     assert_eq!(workspace.root(), "ghcr.io/example/macos:latest");
     assert!(workspace.run(&["build", "ubuntu"]).status.success());
@@ -147,13 +151,13 @@ fn root_image_defaults_tags_digests_and_local_names_reach_the_script() {
         (Some("local-root"), "local-root"),
     ] {
         let roots = source.map(|source| format!("root_images: {{macos: '{source}'}}\n")).unwrap_or_default();
-        fs::write(workspace.0.join("runners.yaml"), format!("github: {{org: test}}\nrunners: []\n{roots}")).unwrap();
+        fs::write(workspace.0.join("runners.yaml"), format!("runner_version: 2.337.0\ngithub: {{org: test}}\nrunners: []\n{roots}")).unwrap();
         assert!(workspace.run(&["build", "macos"]).status.success());
         assert_eq!(workspace.root(), expected);
     }
     fs::write(
         workspace.0.join("runners.yaml"),
-        "github: {org: test}\nrunners: []\nroot_images: {macos: 'local-root'}\n",
+        "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\nroot_images: {macos: 'local-root'}\n",
     )
     .unwrap();
     assert!(workspace.run(&["build", "ubuntu"]).status.success());
@@ -164,7 +168,7 @@ fn root_image_defaults_tags_digests_and_local_names_reach_the_script() {
 fn golden_override_and_environment_take_precedence_over_root_images() {
     let workspace = Workspace::new();
     workspace.record_root();
-    fs::write(workspace.0.join("custom.yaml"), "github: {org: test}\nrunners: []\nroot_images: {ubuntu: 'ghcr.io/example/shared'}\ngoldens: {custom: {source: 'ghcr.io/example/override:24.04'}}\n").unwrap();
+    fs::write(workspace.0.join("custom.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\nroot_images: {ubuntu: 'ghcr.io/example/shared'}\ngoldens: {custom: {source: 'ghcr.io/example/override:24.04'}}\n").unwrap();
     assert!(workspace
         .run(&["-c", "custom.yaml", "build", "ubuntu", "--as", "custom"])
         .status
@@ -186,7 +190,7 @@ fn invalid_root_images_stop_before_the_bake_script() {
     for source in ["''", "\"bad\\nimage\""] {
         fs::write(
             workspace.0.join("runners.yaml"),
-            format!("github: {{org: test}}\nrunners: []\nroot_images: {{ubuntu: {source}}}\n"),
+            format!("runner_version: 2.337.0\ngithub: {{org: test}}\nrunners: []\nroot_images: {{ubuntu: {source}}}\n"),
         )
         .unwrap();
         let result = workspace.run(&["build", "ubuntu"]);
@@ -212,7 +216,7 @@ fn configured_roots_reach_the_actual_bake_scripts() {
     fs::write(&sshpass, "#!/bin/bash\nexit 1\n").unwrap();
     fs::set_permissions(sshpass, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir(workspace.0.join("scripts/bake")).unwrap();
-    fs::write(workspace.0.join("runners.yaml"), "github: {org: test}\nrunners: []\nroot_images: {macos: 'ghcr.io/example/macos', ubuntu: 'ghcr.io/example/ubuntu'}\n").unwrap();
+    fs::write(workspace.0.join("runners.yaml"), "runner_version: 2.337.0\ngithub: {org: test}\nrunners: []\nroot_images: {macos: 'ghcr.io/example/macos', ubuntu: 'ghcr.io/example/ubuntu'}\n").unwrap();
     let path = std::env::join_paths(
         std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
@@ -242,5 +246,23 @@ fn configured_roots_reach_the_actual_bake_scripts() {
             String::from_utf8_lossy(&result.stderr)
         );
         assert_eq!(workspace.root(), format!("ghcr.io/example/{image}:latest"));
+    }
+}
+
+#[test]
+fn both_bakes_receive_the_configured_runner_version() {
+    let workspace = Workspace::new();
+    for image in ["ubuntu", "macos"] {
+        fs::write(
+            workspace.0.join(format!("scripts/bake-{image}.sh")),
+            "#!/bin/bash\nprintf '%s' \"$BAKERY_RUNNER_VERSION\" > runner-version.txt\n",
+        )
+        .unwrap();
+        let result = workspace.run(&["build", image]);
+        assert!(result.status.success(), "{:?}", result);
+        assert_eq!(
+            fs::read_to_string(workspace.0.join("runner-version.txt")).unwrap(),
+            "2.337.0"
+        );
     }
 }

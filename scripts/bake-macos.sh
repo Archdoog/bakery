@@ -12,6 +12,8 @@ readonly BAKE_MEM_MB="${BAKE_MEM_MB:-12288}"
 readonly BAKE_DISK_GB="${BAKE_DISK_GB:-180}"
 export BAKERY_XCODE_DONOR="bakery-xcode-donor-$$"
 readonly VALIDATION_VM="bakery-validation-$$"
+readonly RUNNER_VERSION="${BAKERY_RUNNER_VERSION:?Run bakery build macos}"
+[[ "$RUNNER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid runner version" >&2; exit 1; }
 readonly GUEST_USER=admin
 readonly GUEST_PASS=admin
 readonly INSTALL_SCRIPT="$HERE/bake/macos-install.sh"
@@ -92,6 +94,8 @@ IP="$VM_IP"
 
 echo ">>> copying installer"
 scp_to "$IP" "$INSTALL_SCRIPT" "/tmp/macos-install.sh"
+scp_to "$IP" "$HERE/bake/macos-runner.sh" /tmp/macos-runner.sh
+scp_to "$IP" "$HERE/bake/validate-runner.sh" /tmp/validate-runner.sh
 
 scp_to "$IP" "$MANIFEST" /tmp/bakery-requested-tools.json
 "$BAKERY_BIN" prepare-tools "$IP" "$MANIFEST" "$SOURCE_IMAGE"
@@ -99,7 +103,7 @@ scp_to "$IP" "$BAKERY_BIN" /tmp/bakery
 scp_to "$IP" "$MANIFEST" /tmp/bakery-tools.json
 
 echo ">>> running installer"
-ssh_run "$IP" "chmod +x /tmp/macos-install.sh && /tmp/macos-install.sh"
+ssh_run "$IP" "bash /tmp/macos-install.sh && bash /tmp/macos-runner.sh '$RUNNER_VERSION' && bash /tmp/validate-runner.sh"
 
 echo ">>> initializing simulator services and waiting for host recovery"
 scp_to "$IP" "$HERE/guest-readiness.py" "/tmp/bakery-readiness.py"
@@ -113,6 +117,8 @@ echo ">>> validating a fresh golden clone"
 tart clone "$DEST_NAME" "$VALIDATION_VM"
 boot_vm "$VALIDATION_VM"
 scp_to "$VM_IP" "$HERE/guest-readiness.py" /tmp/bakery-readiness.py
+scp_to "$VM_IP" "$HERE/bake/validate-runner.sh" /tmp/validate-runner.sh
+ssh_run "$VM_IP" "bash /tmp/validate-runner.sh"
 # shellcheck disable=SC2016
 ssh_run "$VM_IP" 'set -o pipefail; python3 /tmp/bakery-readiness.py --validate-clone 2>&1 | tee "$HOME/bakery-diagnostics/clone-validation.log"'
 shutdown_vm

@@ -122,9 +122,9 @@ runners:
 | `resources.cpu` / `memory_gb` | Cores and GB per VM. `plan` checks the fleet against the host budget. |
 | `resources.disk_gb` | Minimum disk size in GB. Zero or omission keeps the image size. Tart can grow disks only. |
 | `labels` | Labels for workflow `runs-on` selection, such as `[self-hosted, macos, arm64, xcode]`. |
-| `runner_version` | Optional top-level Actions runner version. Defaults to `latest`, resolved from GitHub for each provisioning operation. Set a release number to pin it. |
+| `runner_version` | Optional top-level Actions runner version. Defaults to `latest`. Both platforms resolve it during the bake and reuse that version. Set a release number to pin it. |
 
-See [Golden images](docs/golden-images.md) for root image settings and overrides.
+See [Golden images](docs/golden-images.md) for root image settings, runner preparation, and rebuild steps.
 The macOS golden defaults to the latest Xcode and stable Android SDK, without simulators or emulators.
 Set Xcode versions and simulator targets under `goldens.<image>` in the fleet YAML.
 See [Apple toolchains](docs/apple-toolchains.md) for the schema, sources, and rebuild steps.

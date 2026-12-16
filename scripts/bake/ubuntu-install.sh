@@ -1,18 +1,5 @@
 #!/bin/bash
-# Runs inside an Ubuntu aarch64 guest during `bake-ubuntu.sh`. Installs:
-#   - Temurin JDK 21 (apt) — general JVM work; not for Android builds
-#   - Node.js 24 LTS + corepack (pnpm/yarn resolved per-repo via packageManager)
-#   - uv (Astral Python installer) + python-is-python3 symlink
-#   - rustup + stable toolchain (default profile: rustfmt + clippy included)
-#   - just (command runner) — prebuilt aarch64 binary, dropped into ~/.cargo/bin
-#   - Common native build deps: cmake, protobuf-compiler, libclang-dev
-# Writes toolchain paths into ~/.bashrc; actions-runner reads a separate `.env`
-# written by scripts/provision-linux.sh.
-#
-# Android is intentionally not here: Google's aapt2 ships only as x86_64 ELF
-# (running it on aarch64 needs qemu-user-static + amd64 multi-arch libs) and
-# Paparazzi's layoutlib-runtime has no linux-aarch64 JNI variant at all. Both
-# dead-ends route cleanly through the macOS ARM golden instead (bake-macos.sh).
+# Install Ubuntu toolchains during a golden bake.
 set -euo pipefail
 
 echo ">>> apt base packages"
@@ -33,9 +20,9 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq temurin-21-jdk
 echo ">>> Node.js 24 LTS + corepack"
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - >/dev/null
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs
-# corepack ships with Node 24 but is disabled by default. Enabling it lets
-# each project pull the pnpm/yarn version pinned in its package.json's
-# `packageManager` field — no global install, no version drift across repos.
+if ! command -v corepack >/dev/null; then
+  sudo npm install -g corepack
+fi
 sudo corepack enable
 
 echo ">>> uv (Astral Python)"
@@ -74,11 +61,11 @@ sudo rm -rf /var/lib/apt/lists/*
 echo ">>> installed versions:"
 java -version 2>&1 | head -1
 node --version
-corepack --version 2>/dev/null || true
+corepack --version
 python3 --version
-"$HOME/.cargo/bin/rustc" --version 2>/dev/null || true
-"$HOME/.cargo/bin/cargo" fmt --version 2>/dev/null || true
-"$HOME/.cargo/bin/cargo" clippy --version 2>/dev/null || true
-"$HOME/.cargo/bin/just" --version 2>/dev/null || true
-"$HOME/.local/bin/uv" --version 2>/dev/null || true
+"$HOME/.cargo/bin/rustc" --version
+"$HOME/.cargo/bin/cargo" fmt --version
+"$HOME/.cargo/bin/cargo" clippy --version
+"$HOME/.cargo/bin/just" --version
+"$HOME/.local/bin/uv" --version
 echo ">>> done"

@@ -46,3 +46,40 @@ Stop the watcher before rebuilding a golden. Wait until its runners are idle.
 Stop the runners with `bakery down` to free the macOS guest slots.
 After rebuilding, start the runners and restart the watcher.
 Ephemeral replacements inherit the root and tools from the rebuilt golden.
+
+## Prepared runner goldens
+
+`bakery build ubuntu` and `bakery build macos` prepare the toolchains, Actions runner
+package, job cleanup hook, and job environment. Ubuntu also installs the runner's runtime dependencies.
+Each bake boots a fresh local clone and checks its runner and tools before it accepts the golden.
+A failed build deletes the incomplete golden. The golden contains no runner registration or GitHub credentials.
+
+`runner_version: latest` resolves once during each bake. Set an exact version to pin the package.
+The build uses the configured token environment variable when available.
+Public release lookups also work without a token.
+
+Replacements clone the local golden, check guest readiness, register with GitHub, and start the runner service.
+They reuse the baked environment and runner package.
+A missing package or a version mismatch fails with rebuild instructions.
+Older goldens require a rebuild before they can start runners with this version of Bakery.
+
+The macOS golden includes the periodic time-sync daemon.
+Each macOS replacement also syncs its clock before registration to avoid expired GitHub tokens.
+The bake and clone checks retain the configured Xcode, SDK, and simulator validation.
+
+Both platforms disable automatic runner updates. Rebuild goldens regularly to keep their runner versions supported.
+See [GitHub runner update requirements](https://docs.github.com/en/enterprise-cloud%40latest/actions/reference/runners/self-hosted-runners).
+Repository dependencies and package manager versions selected by workflows still need their workflow setup.
+
+To replace an existing Ubuntu golden:
+
+1. Stop the watcher.
+2. Wait until the Ubuntu runners are idle.
+3. Run `bakery down ubuntu`.
+4. Run `tart delete ubuntu`.
+5. Run `bakery build ubuntu`.
+6. Run `bakery recycle ubuntu`.
+7. Restart the watcher.
+
+Use `macos` instead of `ubuntu` for the macOS group and golden.
+For a custom golden name, use `bakery build ubuntu --as NAME` and update the group's `image` setting.

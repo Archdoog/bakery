@@ -14,7 +14,8 @@ class MacosBakeTests(unittest.TestCase):
             scripts = workspace / "scripts"
             (scripts / "bake").mkdir(parents=True)
             shutil.copy(root / "scripts/bake-macos.sh", scripts)
-            (scripts / "bake/macos-install.sh").touch()
+            for name in ("macos-install.sh", "macos-runner.sh", "validate-runner.sh"):
+                (scripts / "bake" / name).touch()
             (scripts / "guest-readiness.py").touch()
             log = workspace / "commands.log"
             binary = workspace / "bin"
@@ -31,7 +32,7 @@ class MacosBakeTests(unittest.TestCase):
                 path.write_text('#!/bin/bash\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$COMMAND_LOG"\n' + body)
                 path.chmod(0o755)
             env = dict(os.environ, PATH=f"{binary}:{os.environ['PATH']}",
-                       BAKERY_BIN=str(binary / "bakery"), BAKERY_TOOLS_JSON='{"simulators":[]}',
+                       BAKERY_RUNNER_VERSION="2.337.0", BAKERY_BIN=str(binary / "bakery"), BAKERY_TOOLS_JSON='{"simulators":[]}',
                        COMMAND_LOG=str(log), FAIL_PHASE=failure, READINESS_SCRIPT=str(workspace / "readiness.py"))
             result = subprocess.run(["bash", str(scripts / "bake-macos.sh"), "test-golden"],
                                     env=env, capture_output=True, text=True, timeout=15)
@@ -43,6 +44,9 @@ class MacosBakeTests(unittest.TestCase):
         bake = next(i for i, line in enumerate(calls) if "--bake " in line)
         clone = next(i for i, line in enumerate(calls) if line.startswith("tart clone test-golden bakery-validation-"))
         validate = next(i for i, line in enumerate(calls) if "--validate-clone " in line)
+        install = next(i for i, line in enumerate(calls) if "bash /tmp/macos-runner.sh '2.337.0'" in line)
+        self.assertLess(install, bake)
+        self.assertTrue(any("bash /tmp/validate-runner.sh" in line for line in calls[clone:validate]))
         self.assertLess(bake, clone)
         self.assertLess(clone, validate)
         self.assertTrue(any(line.startswith("tart delete bakery-validation-") for line in calls[validate:]))
@@ -52,7 +56,7 @@ class MacosBakeTests(unittest.TestCase):
         self.assertLess(requested, prepare)
 
     def test_failed_bake_or_clone_validation_deletes_incomplete_golden(self):
-        for phase in ("--bake", "--validate-clone"):
+        for phase in ("bash /tmp/macos-runner.sh", "bash /tmp/validate-runner.sh", "--bake", "--validate-clone"):
             with self.subTest(phase=phase):
                 result, calls = self.bake(phase)
                 self.assertEqual(result.returncode, 42, result.stderr)
