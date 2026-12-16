@@ -54,6 +54,49 @@ class ReadinessTests(unittest.TestCase):
             ("xcrun", "simctl", "shutdown", "phone"),
         ])
 
+    def test_configured_simulator_waits_for_catalog_recovery_and_stops_at_deadline(self):
+        identifier = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+        targets = [{"version": "27.2", "devices": ["iPhone 17 Pro Max"]}]
+        for recovery in ("device", "runtime", None):
+            clock = [0]
+            calls = []
+            with tempfile.TemporaryDirectory() as bundle:
+                contents = Path(bundle) / "Contents"
+                contents.mkdir()
+                (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+
+                def simulate(*args):
+                    calls.append(args)
+                    if args[2:4] == ("list", "runtimes"):
+                        return json.dumps({"runtimes": [{"identifier": identifier, "version": "27.2",
+                                                        "isAvailable": recovery != "runtime" or clock[0] >= 5,
+                                                        "bundlePath": bundle}]})
+                    if args[2:4] == ("list", "devices"):
+                        entries = [{"name": "iPhone 17 Pro Max", "udid": "phone", "state": "Shutdown"}]
+                        visible = recovery == "runtime" or recovery == "device" and clock[0] >= 5
+                        return json.dumps({"devices": {identifier: entries if visible else []}})
+                    if args[2] == "io":
+                        Path(args[-1]).write_bytes(b"frame")
+                    return ""
+
+                def sleep(seconds):
+                    clock[0] += seconds
+
+                with self.subTest(recovery=recovery), patch.object(readiness, "run", side_effect=simulate), \
+                     patch.object(readiness.time, "monotonic", side_effect=lambda: clock[0]), \
+                     patch.object(readiness.time, "sleep", side_effect=sleep), \
+                     patch.object(readiness, "wait_for_host"):
+                    if recovery:
+                        readiness.warm_simulators(targets)
+                        self.assertEqual(clock[0], 5)
+                        self.assertIn(("xcrun", "simctl", "io", "phone", "screenshot"), [call[:-1] for call in calls])
+                        self.assertEqual(calls[-1], ("xcrun", "simctl", "shutdown", "phone"))
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "Missing devices"):
+                            readiness.warm_simulators(targets)
+                        self.assertEqual(clock[0], 180)
+                        self.assertFalse(any(call[2] == "boot" for call in calls))
+
     def test_failed_boot_completion_still_shuts_down_simulator(self):
         devices = '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone","udid":"phone","state":"Booted"}]}}'
         with patch.object(readiness, "run", side_effect=[devices, subprocess.TimeoutExpired("bootstatus", 180), ""]) as run:

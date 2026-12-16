@@ -11,6 +11,7 @@ Linux records `/proc/meminfo`, which excludes kernel reservations from usable me
 
 During the macOS bake, Bakery checks each configured iOS runtime for a readable bundle identifier.
 It checks that CoreSimulator lists each configured device.
+Missing targets trigger repeated catalog checks within a three-minute retry window.
 For each configured device, Bakery waits for boot completion and checks guest load while the device runs.
 It then captures a screenshot and shuts down the simulator.
 A missing device, load timeout, or failed capture stops the bake.

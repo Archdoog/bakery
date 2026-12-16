@@ -60,8 +60,18 @@ def shutdown_simulator(udid):
 
 
 def warm_simulators(targets=()):
-    devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
-    selected = check_simulator_targets(targets, devices) if targets else set()
+    deadline = time.monotonic() + 180
+    while True:
+        devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+        try:
+            selected = check_simulator_targets(targets, devices) if targets else set()
+            break
+        except RuntimeError as error:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            print(f"Wait for simulator catalog: {error}", flush=True)
+            time.sleep(min(5, remaining))
     for runtime, entries in devices.items():
         if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
             continue
