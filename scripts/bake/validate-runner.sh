@@ -19,6 +19,7 @@ set -a
 source .env
 set +a
 java -version
+python3 /tmp/bakery-cache-java.py --verify
 node --version
 corepack --version
 python3 --version

@@ -93,6 +93,7 @@ boot_vm "$DEST_NAME"
 IP="$VM_IP"
 
 echo ">>> copying installer"
+scp_to "$IP" "$HERE/bake/cache-java.py" /tmp/bakery-cache-java.py
 scp_to "$IP" "$INSTALL_SCRIPT" "/tmp/macos-install.sh"
 scp_to "$IP" "$HERE/bake/macos-runner.sh" /tmp/macos-runner.sh
 scp_to "$IP" "$HERE/bake/validate-runner.sh" /tmp/validate-runner.sh
@@ -116,6 +117,7 @@ shutdown_vm
 echo ">>> validating a fresh golden clone"
 tart clone "$DEST_NAME" "$VALIDATION_VM"
 boot_vm "$VALIDATION_VM"
+scp_to "$VM_IP" "$HERE/bake/cache-java.py" /tmp/bakery-cache-java.py
 scp_to "$VM_IP" "$HERE/guest-readiness.py" /tmp/bakery-readiness.py
 scp_to "$VM_IP" "$HERE/bake/validate-runner.sh" /tmp/validate-runner.sh
 ssh_run "$VM_IP" "bash /tmp/validate-runner.sh"

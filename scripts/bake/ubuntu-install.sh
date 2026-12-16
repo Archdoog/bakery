@@ -11,11 +11,12 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
 
 echo ">>> Temurin JDK 21 (Adoptium apt repo)"
 wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
-  | sudo gpg --dearmor -o /usr/share/keyrings/adoptium.gpg
+  | sudo gpg --yes --dearmor -o /usr/share/keyrings/adoptium.gpg
 echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb $(lsb_release -cs) main" \
   | sudo tee /etc/apt/sources.list.d/adoptium.list >/dev/null
 sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq temurin-21-jdk
+python3 /tmp/bakery-cache-java.py
 
 echo ">>> Node.js 24 LTS + corepack"
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - >/dev/null

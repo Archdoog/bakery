@@ -92,6 +92,7 @@ chmod +x "$HOOK_DIR/job-completed.sh"
 
 {
   echo "COREPACK_ENABLE_DOWNLOAD_PROMPT=0"
+  echo "RUNNER_TOOL_CACHE=/opt/hostedtoolcache"
   NEW_PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   ANDROID_ROOT="$HOME/Library/Android/sdk"
   if [[ -d "$ANDROID_ROOT" ]]; then

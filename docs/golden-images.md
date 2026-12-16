@@ -56,6 +56,20 @@ A failed build deletes the incomplete golden. The golden contains no runner regi
 
 The bake replaces inherited, unregistered runner files. It rejects roots with runner registration or service files.
 
+Both goldens cache ARM64 Temurin HotSpot JDKs 21 and 25 in `/opt/hostedtoolcache`.
+Java 21 remains the default. The runner exports `RUNNER_TOOL_CACHE` so `actions/setup-java`
+can select a baked JDK without downloading it. The bake checks each archive's SHA-256 checksum
+before it publishes the cache completion marker.
+
+Use `distribution: temurin`, `java-version: '25'`, and the default JDK package and ARM64 architecture.
+Keep `check-latest: false` to use the local cache without querying the provider.
+Other distributions, architectures, package types, or unmatched versions need their own cache entries.
+Build dependency caches, such as Gradle caches, can still use the network.
+
+`scripts/bake/validate-java-action.py ACTION_BUNDLE` tests an existing setup-java bundle with networking disabled.
+It requires cache hits for Java 21 and 25 and an offline failure for an uncached Java 99 selector.
+macOS uses `sandbox-exec`. Linux uses a network namespace and runs the action as the runner user.
+
 `runner_version: latest` resolves once during each bake. Set an exact version to pin the package.
 The build uses the configured token environment variable when available.
 Public release lookups also work without a token.

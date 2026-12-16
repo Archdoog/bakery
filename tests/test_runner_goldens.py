@@ -133,6 +133,7 @@ class RunnerGoldenTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((runner / ".bakery-runner-version").read_text(), "2.337.0\n")
         self.assertIn("ACTIONS_RUNNER_HOOK_JOB_COMPLETED=", (runner / ".env").read_text())
+        self.assertIn("RUNNER_TOOL_CACHE=/opt/hostedtoolcache", (runner / ".env").read_text())
         self.assertFalse((runner / "stale-runner-file").exists())
         self.assertNotIn("config ", self.log.read_text())
         self.assertNotIn("service ", self.log.read_text())
@@ -157,6 +158,7 @@ class RunnerGoldenTests(unittest.TestCase):
         self.assertNotIn("config ", self.log.read_text())
         self.assertNotIn("service ", self.log.read_text())
         self.assertIn(str(self.workspace / ".local/bin"), (runner / ".env").read_text())
+        self.assertIn("RUNNER_TOOL_CACHE=/opt/hostedtoolcache", (runner / ".env").read_text())
         self.assertEqual((runner / ".bakery-runner-version").read_text(), "2.337.0\n")
 
     def test_bake_rejects_registered_roots_before_replacing_runner_files(self):
@@ -171,7 +173,7 @@ class RunnerGoldenTests(unittest.TestCase):
 
     def test_clone_validation_rejects_credentials_and_missing_tools(self):
         runner = self.prepare_runner()
-        for name in ("java", "node", "corepack", "rustc", "cargo", "just", "uv"):
+        for name in ("java", "node", "corepack", "python3", "rustc", "cargo", "just", "uv"):
             self.command(name)
         result = self.run_script("bake/validate-runner.sh")
         self.assertEqual(result.returncode, 0, result.stderr)

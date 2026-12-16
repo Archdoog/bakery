@@ -41,6 +41,7 @@ chmod +x "$HOOK_DIR/job-completed.sh"
 {
   NEW_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
   echo "COREPACK_ENABLE_DOWNLOAD_PROMPT=0"
+  echo "RUNNER_TOOL_CACHE=/opt/hostedtoolcache"
   if [[ -d /opt/android-sdk ]]; then
     echo "ANDROID_HOME=/opt/android-sdk"
     echo "ANDROID_SDK_ROOT=/opt/android-sdk"

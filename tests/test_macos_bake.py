@@ -14,7 +14,7 @@ class MacosBakeTests(unittest.TestCase):
             scripts = workspace / "scripts"
             (scripts / "bake").mkdir(parents=True)
             shutil.copy(root / "scripts/bake-macos.sh", scripts)
-            for name in ("macos-install.sh", "macos-runner.sh", "validate-runner.sh"):
+            for name in ("macos-install.sh", "macos-runner.sh", "validate-runner.sh", "cache-java.py"):
                 (scripts / "bake" / name).touch()
             resource_script = root / "scripts/bake/set-resources.sh"
             shutil.copy(resource_script, scripts / "bake")

@@ -74,6 +74,7 @@ shutdown_vm() {
   wait_vm_exit
 }
 validate_vm() {
+  scp_to "$IP" "$HERE/bake/cache-java.py" /tmp/bakery-cache-java.py
   scp_to "$IP" "$HERE/bake/validate-runner.sh" /tmp/validate-runner.sh
   scp_to "$IP" "$HERE/guest-readiness.py" /tmp/bakery-readiness.py
   ssh_run "$IP" "python3 /tmp/bakery-readiness.py && bash /tmp/validate-runner.sh"
@@ -88,6 +89,7 @@ scp_to "$IP" "$HERE/guest-readiness.py" /tmp/bakery-readiness.py
 ssh_run "$IP" "python3 /tmp/bakery-readiness.py --boot-only"
 
 echo ">>> installing Ubuntu tools and runner $RUNNER_VERSION"
+scp_to "$IP" "$HERE/bake/cache-java.py" /tmp/bakery-cache-java.py
 scp_to "$IP" "$INSTALL_SCRIPT" /tmp/ubuntu-install.sh
 scp_to "$IP" "$HERE/bake/linux-runner.sh" /tmp/linux-runner.sh
 ssh_run "$IP" "bash /tmp/ubuntu-install.sh && bash /tmp/linux-runner.sh '$RUNNER_VERSION'"
