@@ -83,3 +83,20 @@ To replace an existing Ubuntu golden:
 
 Use `macos` instead of `ubuntu` for the macOS group and golden.
 For a custom golden name, use `bakery build ubuntu --as NAME` and update the group's `image` setting.
+
+## Disk capacity
+
+`BAKE_DISK_GB` sets a minimum disk capacity for the bake. It defaults to 180 GB for macOS and 40 GB for Ubuntu.
+The bake keeps equal or larger source disks. Tart can grow disks but cannot shrink them.
+The disk capacity differs from the space that the image uses on the host.
+
+For a smaller macOS golden, start from the base image instead of an existing larger golden:
+
+```sh
+BAKE_SOURCE=ghcr.io/cirruslabs/macos-golden-gate-base:latest BAKE_DISK_GB=120 bakery build macos
+```
+
+The base contains Homebrew but no Xcode. Bakery copies Xcode from a donor and installs the configured tools.
+Set the runner group's `resources.disk_gb` to 120 or less to keep that capacity in runner clones.
+Use the same `BAKE_DISK_GB` value for later rebuilds.
+Only run `bakery recycle macos` after the bake succeeds. Only start the watcher after recycle succeeds.

@@ -88,7 +88,7 @@ shutdown_vm() {
 echo ">>> cloning $SOURCE_IMAGE -> $DEST_NAME"
 tart clone "$SOURCE_IMAGE" "$DEST_NAME"
 PARTIAL_GOLDEN="$DEST_NAME"
-tart set "$DEST_NAME" --cpu "$BAKE_CPU" --memory "$BAKE_MEM_MB" --disk-size "$BAKE_DISK_GB"
+bash "$HERE/bake/set-resources.sh" "$DEST_NAME" "$BAKE_CPU" "$BAKE_MEM_MB" "$BAKE_DISK_GB"
 boot_vm "$DEST_NAME"
 IP="$VM_IP"
 

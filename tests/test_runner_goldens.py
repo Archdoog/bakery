@@ -34,6 +34,7 @@ class RunnerGoldenTests(unittest.TestCase):
         self.env["CLONE_STARTED"] = str(self.workspace / "clone-started")
         self.env["FAIL_CLONE_ONLY"] = "true" if clone_only else "false"
         self.command("tart", 'if [[ "$1" == clone && "$2" == test-ubuntu ]]; then touch "$CLONE_STARTED"; fi\n'
+                     """if [[ "$1" == get ]]; then echo '{"Disk":40}'; fi\n"""
                      '[[ "$1" != ip ]] || echo 192.0.2.1\n')
         self.command("scp")
         self.command("ssh", 'if [[ -n "$FAIL_PHASE" && "${@: -1}" == *"$FAIL_PHASE"* ]] && [[ "$FAIL_CLONE_ONLY" == false || -f "$CLONE_STARTED" ]]; then exit 42; fi\n')
