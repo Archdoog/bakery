@@ -53,6 +53,7 @@ Ephemeral replacements inherit the root and tools from the rebuilt golden.
 package, job cleanup hook, and job environment. Ubuntu also installs the runner's runtime dependencies.
 Each bake boots a fresh local clone and checks its runner and tools before it accepts the golden.
 A failed build deletes the incomplete golden. The golden contains no runner registration or GitHub credentials.
+
 The bake replaces inherited, unregistered runner files. It rejects roots with runner registration or service files.
 
 `runner_version: latest` resolves once during each bake. Set an exact version to pin the package.
