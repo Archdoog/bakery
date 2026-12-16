@@ -4,7 +4,13 @@ set -euo pipefail
 VERSION="${1:?Runner version is required}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid runner version" >&2; exit 1; }
 RUNNER_DIR="$HOME/actions-runner"
-[[ ! -d "$RUNNER_DIR" ]] || { echo "The root image contains actions-runner. Use an unregistered root image." >&2; exit 1; }
+if compgen -G "$RUNNER_DIR/.runner*" >/dev/null \
+    || compgen -G "$RUNNER_DIR/.credentials*" >/dev/null \
+    || [[ -e "$RUNNER_DIR/.service" ]]; then
+  echo "The root image contains runner registration or service files. Use an unregistered root image." >&2
+  exit 1
+fi
+rm -rf "$RUNNER_DIR"
 mkdir -p "$RUNNER_DIR"
 cd "$RUNNER_DIR"
 curl -fsSL -o runner.tar.gz \

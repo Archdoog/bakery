@@ -128,11 +128,12 @@ class RunnerGoldenTests(unittest.TestCase):
         subprocess.run(["tar", "czf", str(archive), "-C", str(runner), "."], check=True)
         self.env["RUNNER_ARCHIVE"] = str(archive)
         self.command("curl", 'cp "$RUNNER_ARCHIVE" runner.tar.gz\n')
-        shutil.rmtree(runner)
+        (runner / "stale-runner-file").touch()
         result = self.run_script("bake/linux-runner.sh", "2.337.0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((runner / ".bakery-runner-version").read_text(), "2.337.0\n")
         self.assertIn("ACTIONS_RUNNER_HOOK_JOB_COMPLETED=", (runner / ".env").read_text())
+        self.assertFalse((runner / "stale-runner-file").exists())
         self.assertNotIn("config ", self.log.read_text())
         self.assertNotIn("service ", self.log.read_text())
         shutil.rmtree(runner)
@@ -148,14 +149,25 @@ class RunnerGoldenTests(unittest.TestCase):
         subprocess.run(["tar", "czf", str(archive), "-C", str(runner), "."], check=True)
         self.env["RUNNER_ARCHIVE"] = str(archive)
         self.command("curl", 'cp "$RUNNER_ARCHIVE" runner.tar.gz\n')
-        shutil.rmtree(runner)
+        (runner / "stale-runner-file").touch()
         result = self.run_script("bake/macos-runner.sh", "2.337.0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("launchctl bootstrap system", self.log.read_text())
+        self.assertFalse((runner / "stale-runner-file").exists())
         self.assertNotIn("config ", self.log.read_text())
         self.assertNotIn("service ", self.log.read_text())
         self.assertIn(str(self.workspace / ".local/bin"), (runner / ".env").read_text())
         self.assertEqual((runner / ".bakery-runner-version").read_text(), "2.337.0\n")
+
+    def test_bake_rejects_registered_roots_before_replacing_runner_files(self):
+        runner = self.prepare_runner()
+        credentials = runner / ".credentials"
+        credentials.write_text("registered")
+        for kind in ("linux", "macos"):
+            result = self.run_script(f"bake/{kind}-runner.sh", "2.337.0")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(credentials.read_text(), "registered")
+            self.assertFalse(self.log.exists())
 
     def test_clone_validation_rejects_credentials_and_missing_tools(self):
         runner = self.prepare_runner()
