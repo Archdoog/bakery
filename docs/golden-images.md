@@ -66,7 +66,7 @@ Keep `check-latest: false` to use the local cache without querying the provider.
 Other distributions, architectures, package types, or unmatched versions need their own cache entries.
 Build dependency caches, such as Gradle caches, can still use the network.
 
-`scripts/bake/validate-java-action.py ACTION_BUNDLE` tests an existing setup-java bundle with networking disabled.
+In a disposable clone, run `python3 scripts/bake/validate-java-action.py ACTION_BUNDLE` to test an existing setup-java bundle with networking disabled.
 It requires cache hits for Java 21 and 25 and an offline failure for an uncached Java 99 selector.
 macOS uses `sandbox-exec`. Linux uses a network namespace and runs the action as the runner user.
 
