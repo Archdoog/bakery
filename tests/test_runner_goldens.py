@@ -46,9 +46,13 @@ class RunnerGoldenTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.log.read_text().splitlines()
         install = next(i for i, line in enumerate(calls) if "bash /tmp/linux-runner.sh '2.337.0'" in line)
+        maintenance = calls[install]
+        self.assertLess(maintenance.index("ubuntu-updates.py refresh"), maintenance.index("bash /tmp/ubuntu-install.sh"))
+        self.assertLess(maintenance.index("bash /tmp/linux-runner.sh"), maintenance.index("ubuntu-updates.py seal"))
         clone = next(i for i, line in enumerate(calls) if line.startswith("tart clone test-ubuntu "))
         checks = [i for i, line in enumerate(calls) if line.startswith("ssh ") and "bash /tmp/validate-runner.sh" in line]
         self.assertEqual(len(checks), 2)
+        self.assertTrue(all("ubuntu-updates.py verify" in calls[i] for i in checks))
         self.assertLess(install, checks[0])
         self.assertLess(checks[0], clone)
         self.assertLess(clone, checks[1])
@@ -56,7 +60,8 @@ class RunnerGoldenTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("tart delete bakery-ubuntu-validation-") for line in calls[checks[1]:]))
 
     def test_failed_install_or_validation_deletes_the_incomplete_golden(self):
-        for phase in ("bash /tmp/linux-runner.sh", "bash /tmp/validate-runner.sh"):
+        for phase in ("ubuntu-updates.py refresh", "ubuntu-updates.py seal",
+                      "bash /tmp/linux-runner.sh", "bash /tmp/validate-runner.sh"):
             with self.subTest(phase=phase):
                 result = self.bake(phase)
                 self.assertEqual(result.returncode, 42, result.stderr)

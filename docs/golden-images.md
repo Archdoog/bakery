@@ -100,6 +100,41 @@ To replace an existing Ubuntu golden:
 Use `macos` instead of `ubuntu` for the macOS group and golden.
 For a custom golden name, use `bakery build ubuntu --as NAME` and update the group's `image` setting.
 
+## Ubuntu package maintenance
+
+Ubuntu package maintenance runs during an explicit `bakery build ubuntu`, before the toolchain installation.
+The bake runs `apt-get update` and `apt-get dist-upgrade`. It retains existing configuration files when package defaults change.
+If a scheduled package transaction is already active, the bake waits up to 15 minutes without stopping that transaction.
+A failed refresh rejects the candidate golden.
+
+Runner clones inherit masked `apt-daily` and `apt-daily-upgrade` timers and services.
+The policy also masks the installed `update-notifier-download` and `update-notifier-motd` timers and services.
+APT periodic refreshes, downloads, and unattended upgrades are disabled, including the cron fallback.
+The `90-updates-available` and `91-release-upgrade` login hooks are not executable.
+Other services retain their settings. Workflows can still run explicit `apt-get update` and dependency installations.
+
+The bake records update and completion times, the requested source image, repository hashes, and the maintenance script hash.
+It also records the installed package inventory and its hash.
+These files are `/var/lib/bakery/ubuntu-maintenance.json` and `/var/lib/bakery/ubuntu-packages.tsv` inside the golden.
+Both the bake and its fresh clone must pass policy and package-inventory checks.
+The record remains incomplete until package installation and policy checks succeed.
+
+An operator triggers security maintenance by building a candidate from a selected root:
+
+```sh
+BAKE_SOURCE=ubuntu bakery build ubuntu --as ubuntu-refreshed
+```
+
+The current golden must be stopped before this command. Use a pinned registry source for a controlled root replacement.
+Review the candidate's maintenance record and fresh-clone checks before promotion.
+Schedule regular image rebuilds and rebuild promptly for relevant security fixes.
+Ubuntu clones do not run scheduled APT or release checks. An operator decides when the image needs maintenance.
+The recorded completion time shows image freshness. Bakery does not enforce a maximum image age.
+
+macOS uses Apple Software Update and Homebrew. This Ubuntu policy leaves those settings unchanged.
+A macOS bake installs its selected tools, but it does not perform an operating-system update.
+Assess macOS update triggers and root-image maintenance separately before changing that policy.
+
 ## Disk capacity
 
 `BAKE_DISK_GB` sets a minimum disk capacity for the bake. It defaults to 180 GB for macOS and 40 GB for Ubuntu.
