@@ -1,6 +1,6 @@
 //! Build command.
 
-use crate::{models::fleet::default_root, paths::scripts_dir};
+use crate::{github, models::fleet::default_root, paths::scripts_dir};
 use anyhow::{Context, Result};
 use std::{fs, path::Path, process::Command};
 
@@ -64,6 +64,21 @@ pub(super) fn run(config_path: &Path, image: Option<&str>, as_name: Option<&str>
         if let Some(source) = source {
             command.env("BAKE_SOURCE", source);
         }
+    }
+    if image == "ubuntu" || image == "macos" {
+        let version = cfg
+            .as_ref()
+            .map(|cfg| cfg.runner_version.as_str())
+            .unwrap_or("latest");
+        let token_env = cfg
+            .as_ref()
+            .map(|cfg| cfg.github.token_env.as_str())
+            .unwrap_or("GH_PAT");
+        let pat = std::env::var(token_env).unwrap_or_default();
+        command.env(
+            "BAKERY_RUNNER_VERSION",
+            github::resolve_runner_version(version, &pat)?,
+        );
     }
     if image == "macos" {
         let golden = cfg

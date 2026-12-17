@@ -87,6 +87,7 @@ echo ">>> Temurin JDK 21 (Homebrew cask)"
 brew install --quiet --cask temurin@21
 JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 export JAVA_HOME
+python3 /tmp/bakery-cache-java.py
 
 echo ">>> latest Android command-line tools (Homebrew cask)"
 if brew list --cask android-commandlinetools >/dev/null 2>&1; then

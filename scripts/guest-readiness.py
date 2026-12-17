@@ -28,6 +28,7 @@ def check_simulator_targets(targets, devices):
         for runtime in runtimes:
             identifier = runtime["identifier"]
             if (not runtime["isAvailable"] or runtime["version"] != version
+                    or (target.get("build") and runtime.get("buildversion") != target["build"])
                     or not identifier.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")):
                 continue
             matches = [device for device in devices.get(identifier, []) if device["name"] in names]

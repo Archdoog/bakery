@@ -94,8 +94,19 @@ fn validate(cfg: &FleetConfig) -> Result<(), Error> {
         }
         let mut runtimes = HashSet::new();
         for runtime in &settings.simulators {
-            if !numeric_version(&runtime.version) || !runtimes.insert(&runtime.version) {
-                return Err(invalid("Simulator versions must be numeric and unique"));
+            if !numeric_version(&runtime.version)
+                || !runtimes.insert((&runtime.version, runtime.build.as_deref()))
+            {
+                return Err(invalid(
+                    "Simulator versions must be numeric, with unique version and build pairs",
+                ));
+            }
+            if runtime.build.as_deref().is_some_and(|build| {
+                build.is_empty() || !build.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            }) {
+                return Err(invalid(
+                    "Simulator builds must contain only ASCII letters and digits",
+                ));
             }
             let mut devices = HashSet::new();
             if runtime
@@ -140,6 +151,7 @@ mod tests {
     fn tool_overrides_validate_before_a_bake() {
         for tools in [
             "{xcodes: ['27.2', '26.5'], simulators: [{version: '27.2', devices: ['iPhone 17 Pro Max']}]}",
+            "{simulators: [{version: '27.2', build: '24B8117'}, {version: '27.2', build: '24B91016s'}]}",
             "{}",
         ] {
             let cfg: FleetConfig = serde_yaml_ng::from_str(&format!("github: {{org: test}}\nrunners: []\ngoldens: {{macos: {tools}}}")).unwrap();
@@ -149,6 +161,9 @@ mod tests {
             "{xcodes: ['27']}",
             "{xcodes: ['27.2', '27.2']}",
             "{simulators: [{version: 'bad'}]}",
+            "{simulators: [{version: '27.2', build: ''}]}",
+            "{simulators: [{version: '27.2', build: 'bad build'}]}",
+            "{simulators: [{version: '27.2', build: '24B8117'}, {version: '27.2', build: '24B8117'}]}",
             "{simulators: [{version: '27.2', devices: ['Phone', 'Phone']}]}",
             "{android_packages: ['']}",
             "{source: ''}",

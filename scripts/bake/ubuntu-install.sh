@@ -1,18 +1,5 @@
 #!/bin/bash
-# Runs inside an Ubuntu aarch64 guest during `bake-ubuntu.sh`. Installs:
-#   - Temurin JDK 21 (apt) — general JVM work; not for Android builds
-#   - Node.js 24 LTS + corepack (pnpm/yarn resolved per-repo via packageManager)
-#   - uv (Astral Python installer) + python-is-python3 symlink
-#   - rustup + stable toolchain (default profile: rustfmt + clippy included)
-#   - just (command runner) — prebuilt aarch64 binary, dropped into ~/.cargo/bin
-#   - Common native build deps: cmake, protobuf-compiler, libclang-dev
-# Writes toolchain paths into ~/.bashrc; actions-runner reads a separate `.env`
-# written by scripts/provision-linux.sh.
-#
-# Android is intentionally not here: Google's aapt2 ships only as x86_64 ELF
-# (running it on aarch64 needs qemu-user-static + amd64 multi-arch libs) and
-# Paparazzi's layoutlib-runtime has no linux-aarch64 JNI variant at all. Both
-# dead-ends route cleanly through the macOS ARM golden instead (bake-macos.sh).
+# Install Ubuntu toolchains during a golden bake.
 set -euo pipefail
 
 echo ">>> apt base packages"
@@ -24,18 +11,19 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
 
 echo ">>> Temurin JDK 21 (Adoptium apt repo)"
 wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
-  | sudo gpg --dearmor -o /usr/share/keyrings/adoptium.gpg
+  | sudo gpg --yes --dearmor -o /usr/share/keyrings/adoptium.gpg
 echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb $(lsb_release -cs) main" \
   | sudo tee /etc/apt/sources.list.d/adoptium.list >/dev/null
 sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq temurin-21-jdk
+python3 /tmp/bakery-cache-java.py
 
 echo ">>> Node.js 24 LTS + corepack"
 curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - >/dev/null
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs
-# corepack ships with Node 24 but is disabled by default. Enabling it lets
-# each project pull the pnpm/yarn version pinned in its package.json's
-# `packageManager` field — no global install, no version drift across repos.
+if ! command -v corepack >/dev/null; then
+  sudo npm install -g corepack
+fi
 sudo corepack enable
 
 echo ">>> uv (Astral Python)"
@@ -47,8 +35,9 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 
 echo ">>> just (prebuilt aarch64 binary)"
 # Upstream installer picks the right target; --to a PATH-included dir.
+just_release=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/casey/just/releases/latest)
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh \
-  | bash -s -- --to "$HOME/.cargo/bin" >/dev/null
+  | bash -s -- --force --tag "${just_release##*/}" --to "$HOME/.cargo/bin" >/dev/null
 
 # GitHub-hosted images ship /opt/hostedtoolcache owned by the runner user;
 # setup-ruby/setup-go/setup-python hardcode that path and EACCES on a vanilla
@@ -74,11 +63,11 @@ sudo rm -rf /var/lib/apt/lists/*
 echo ">>> installed versions:"
 java -version 2>&1 | head -1
 node --version
-corepack --version 2>/dev/null || true
+corepack --version
 python3 --version
-"$HOME/.cargo/bin/rustc" --version 2>/dev/null || true
-"$HOME/.cargo/bin/cargo" fmt --version 2>/dev/null || true
-"$HOME/.cargo/bin/cargo" clippy --version 2>/dev/null || true
-"$HOME/.cargo/bin/just" --version 2>/dev/null || true
-"$HOME/.local/bin/uv" --version 2>/dev/null || true
+"$HOME/.cargo/bin/rustc" --version
+"$HOME/.cargo/bin/cargo" fmt --version
+"$HOME/.cargo/bin/cargo" clippy --version
+"$HOME/.cargo/bin/just" --version
+"$HOME/.local/bin/uv" --version
 echo ">>> done"

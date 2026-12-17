@@ -142,6 +142,9 @@ pub struct GoldenConfig {
 #[serde(deny_unknown_fields)]
 pub struct SimulatorConfig {
     pub version: String,
+    /// Pins an Apple runtime build. Omission resolves the iOS version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     #[serde(default)]
     pub devices: Vec<String>,
 }

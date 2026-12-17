@@ -118,8 +118,12 @@ fn call_json<T: serde::de::DeserializeOwned>(req: ureq::Request, pat: &str) -> R
 }
 
 fn auth(req: ureq::Request, pat: &str) -> ureq::Request {
-    req.set("Authorization", &format!("Bearer {pat}"))
-        .set("Accept", "application/vnd.github+json")
+    let req = if pat.is_empty() {
+        req
+    } else {
+        req.set("Authorization", &format!("Bearer {pat}"))
+    };
+    req.set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")
         .set("User-Agent", "bakery")
         .timeout(Duration::from_secs(30))
@@ -183,6 +187,17 @@ mod tests {
         let request = server.join().unwrap().to_lowercase();
         assert!(request.starts_with("get /releases/latest http/1.1\r\n"));
         assert!(request.contains("authorization: bearer test-token\r\n"));
+    }
+
+    #[test]
+    fn public_release_lookup_omits_empty_credentials() {
+        let (url, server) = release_response("200 OK", r#"{"tag_name":"v2.338.2"}"#);
+        assert_eq!(latest_runner_version(&url, "").unwrap(), "2.338.2");
+        assert!(!server
+            .join()
+            .unwrap()
+            .to_lowercase()
+            .contains("authorization:"));
     }
 
     #[test]
