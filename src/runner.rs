@@ -118,6 +118,7 @@ pub(crate) fn bring_up(cfg: &FleetConfig, g: &RunnerGroup, name: &str, pat: &str
         "runner": name, "image": g.image, "golden_fingerprint": golden_fp,
         "cpu": g.resources.cpu, "memory_gb": g.resources.memory_gb,
         "simulators": cfg.goldens.get(&g.image).map(|golden| &golden.simulators),
+        "golden_tools": cfg.goldens.get(&g.image).cloned().unwrap_or_default(),
         "bakery_version": env!("CARGO_PKG_VERSION"),
     })
     .to_string();

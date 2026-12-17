@@ -57,5 +57,11 @@ Ephemeral runners clone the tools from the golden. Runner provisioning does not 
 
 The bake boots each selected iOS simulator, waits for boot completion, and shuts it down.
 Each simulator command has a three-minute limit. Images without iOS devices skip this step.
+After shutdown, the bake validates a fresh temporary clone before it accepts the golden.
+This clone repeats the simulator boot and screenshot checks.
+
+Each runner checks the saved tool configuration before registration.
+Matching runners skip simulator boot checks and load settling during startup.
+Rebuild the golden after changing its tool configuration.
 
 See [Guest readiness](guest-readiness.md) for clone admission, diagnostics, and deployment.
