@@ -43,6 +43,19 @@ After each job, it saves diagnostics under `logs/` and replaces the VM from its 
 Keep the watcher active, or run it through a service manager.
 Keep the golden images available. Delete old diagnostic archives as needed.
 
+`watch` pauses admission on battery power or when the Tart volume has less than 64 GiB free.
+Busy jobs finish without a timeout. Idle runners deregister before their VMs stop.
+Paused VM disks remain in place, so stopping a VM does not itself trigger disk-space recovery.
+When AC power and sufficient disk space return, the watcher replaces paused VMs with fresh golden clones.
+`bakery status` shows the host pause reason and saved runner pause reasons.
+
+Set `host.pause_on_battery: false` to disable the battery check.
+Set `host.reserve.disk_gb` to change the free-space threshold in GiB, or zero to disable the disk check.
+Both conditions must clear before automatic admission resumes. `--force` does not bypass these watcher checks.
+If a policy check fails, the watcher leaves existing VMs unchanged and retries without starting replacements.
+An active job can still exhaust host space or battery while draining. Keep additional headroom on hosts with other workloads.
+Manual `up` does not apply the battery policy, but checks disk space before cloning or starting a VM.
+
 ## Update, reset, and stop
 
 Stop the watcher before fleet changes. Wait until runners are idle before you recycle them.
@@ -80,9 +93,11 @@ github:
   token_env: GH_PAT
 
 host:
+  pause_on_battery: true
   reserve:
     cpu: 2
     memory_gb: 8
+    disk_gb: 64
 
 runners:
   - name: macos
@@ -113,7 +128,8 @@ runners:
 | `github.org` | Organization that owns the runners. |
 | `root_images` | Shared root image for each bake script. Remote references without a tag use `latest`. |
 | `github.token_env` | Environment variable with the PAT. Defaults to `GH_PAT`. |
-| `host.reserve` | CPU cores and memory for the host. Defaults to 4 cores and 8 GB. |
+| `host.reserve` | Host CPU, memory, and free disk space. Defaults to 4 cores, 8 GB RAM, and 64 GiB free disk. |
+| `host.pause_on_battery` | Pause watched runners on battery or UPS power. Defaults to true. |
 | `runners[].name` | Group name. Bakery names its VMs `<name>-1`, `<name>-2`, and so on. |
 | `kind` | Guest platform: `macos` or `linux`. Selects the provisioning script. |
 | `image` | Golden image to clone. Local goldens come from `bakery build <image>`. |

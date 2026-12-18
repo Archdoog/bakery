@@ -4,7 +4,7 @@ use crate::{
     host,
     models::{runner_names, FleetConfig},
     paths::logs_dir,
-    runner::bring_up,
+    runner::{bring_up, pause},
 };
 use anyhow::{bail, Result};
 use std::{collections::HashSet, fs, thread::sleep, time::Duration};
@@ -47,9 +47,27 @@ pub(super) fn run(
     let pat = cfg.pat()?;
     fs::create_dir_all(logs_dir())?;
     println!("Watching ephemeral runners. Stop this command before you run down or recycle.");
+    let mut last_reason = None;
     loop {
         for (group, name) in &targets {
-            if let Err(error) = bring_up(cfg, group, name, &pat) {
+            let result = host::pause_reason(cfg.host)
+                .map_err(anyhow::Error::from)
+                .and_then(|reason| {
+                    if reason != last_reason {
+                        match &reason {
+                            Some(reason) => {
+                                println!("Host policy paused runner admission: {reason}.")
+                            }
+                            None => println!("Host policy permits runner admission."),
+                        }
+                        last_reason = reason.clone();
+                    }
+                    match reason {
+                        Some(reason) => pause(cfg, name, &pat, &reason),
+                        None => bring_up(cfg, group, name, &pat),
+                    }
+                });
+            if let Err(error) = result {
                 eprintln!("[{name}] {error:#}. The watcher will retry.");
             }
         }

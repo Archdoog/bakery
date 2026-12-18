@@ -6,7 +6,65 @@ use std::process::Command;
 
 use thiserror::Error;
 
-use crate::models::{Kind, Reserve, RunnerGroup};
+use crate::models::{HostSection, Kind, Reserve, RunnerGroup};
+
+/// Return the policy condition that prevents runner admission on `host`, if any.
+///
+/// # Errors
+/// Returns an error if disk space or the enabled power source check cannot be read.
+pub(crate) fn pause_reason(host: HostSection) -> Result<Option<String>, Error> {
+    let minimum = host.reserve.disk_gb;
+    if minimum != 0 {
+        let free = available_disk_space()?;
+        if free < u64::from(minimum) * (1 << 30) {
+            return Ok(Some(format!(
+                "low disk space ({} GiB available, {minimum} GiB required)",
+                free / (1 << 30)
+            )));
+        }
+    }
+    if host.pause_on_battery {
+        let output = Command::new("pmset")
+            .args(["-g", "batt"])
+            .output()
+            .map_err(Error::PowerSource)?;
+        if !output.status.success() {
+            return Err(Error::PowerCommand(
+                String::from_utf8_lossy(&output.stderr).trim().into(),
+            ));
+        }
+        if on_battery(&String::from_utf8_lossy(&output.stdout))? {
+            return Ok(Some("battery power".into()));
+        }
+    }
+    Ok(None)
+}
+
+/// Return available bytes on the Tart volume, including before its directory exists.
+///
+/// # Errors
+/// Returns an error if the volume cannot be found or queried.
+pub(crate) fn available_disk_space() -> Result<u64, Error> {
+    let home = crate::tart::home();
+    let home =
+        std::path::absolute(&home).map_err(|source| Error::DiskSpace { path: home, source })?;
+    let volume = home
+        .ancestors()
+        .find(|path| path.exists())
+        .ok_or(Error::TartVolume)?;
+    fs4::available_space(volume).map_err(|source| Error::DiskSpace {
+        path: volume.into(),
+        source,
+    })
+}
+
+fn on_battery(output: &str) -> Result<bool, Error> {
+    match output.lines().next().map(str::trim) {
+        Some("Now drawing from 'AC Power'") => Ok(false),
+        Some("Now drawing from 'Battery Power'" | "Now drawing from 'UPS Power'") => Ok(true),
+        _ => Err(Error::UnknownPower),
+    }
+}
 
 /// Apple's EULA caps concurrent macOS guests at 2 per host.
 pub const MACOS_VM_CAP: u32 = 2;
@@ -19,6 +77,20 @@ pub const DEFAULT_OVERCOMMIT: f64 = 1.5;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("Cannot read the host power source with pmset.")]
+    PowerSource(#[source] io::Error),
+    #[error("Cannot read the host power source: {0}")]
+    PowerCommand(String),
+    #[error("The host power source is unknown. Runner admission is paused.")]
+    UnknownPower,
+    #[error("Cannot find the Tart volume.")]
+    TartVolume,
+    #[error("Cannot read free space on {path}")]
+    DiskSpace {
+        path: std::path::PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("spawning sysctl")]
     Spawn(#[from] io::Error),
     #[error("sysctl -n {key} failed: {stderr}")]
@@ -125,4 +197,41 @@ where
         value,
         source,
     })
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn power_source_uses_the_header_instead_of_the_charge_state() {
+        assert!(
+            !on_battery("Now drawing from 'AC Power'\n -InternalBattery-0 50%; discharging")
+                .unwrap()
+        );
+        assert!(
+            on_battery("Now drawing from 'Battery Power'\n -InternalBattery-0 100%; charged")
+                .unwrap()
+        );
+        assert!(on_battery("Now drawing from 'UPS Power'\n").unwrap());
+        for output in ["", "unknown", "No source\nNow drawing from 'AC Power'"] {
+            assert!(on_battery(output).is_err());
+        }
+    }
+
+    #[test]
+    fn omitted_and_partial_host_configs_enable_battery_pause_and_64_gib_floor() {
+        for yaml in ["{}", "reserve: {cpu: 2}"] {
+            let host: HostSection = serde_yaml_ng::from_str(yaml).unwrap();
+            assert!(host.pause_on_battery);
+            assert_eq!(host.reserve.disk_gb, 64);
+        }
+        let default = HostSection::default();
+        assert!(default.pause_on_battery);
+        assert_eq!(default.reserve.disk_gb, 64);
+        let override_: HostSection =
+            serde_yaml_ng::from_str("pause_on_battery: false\nreserve: {disk_gb: 96}").unwrap();
+        assert!(!override_.pause_on_battery);
+        assert_eq!(override_.reserve.disk_gb, 96);
+    }
 }

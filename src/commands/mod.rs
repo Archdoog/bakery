@@ -58,7 +58,7 @@ pub(crate) fn run(cli: Cli) -> Result<u8> {
         Cmd::Recycle { names, force } => {
             load_cfg(&cli.config).and_then(|c| recycle::run(&c, names_filter(&names), force))
         }
-        Cmd::Status => load_cfg(&cli.config).and_then(|_| status::run()),
+        Cmd::Status => load_cfg(&cli.config).and_then(|cfg| status::run(&cfg)),
         Cmd::Clean { goldens } => load_cfg(&cli.config).and_then(|c| clean::run(&c, goldens)),
     }
 }

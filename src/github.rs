@@ -38,6 +38,13 @@ pub struct Runner {
     pub name: String,
     #[serde(default)]
     pub status: String,
+    /// An assigned job prevents pausing. Missing API data is treated as busy.
+    #[serde(default = "assume_busy")]
+    pub busy: bool,
+}
+
+fn assume_busy() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -151,6 +158,13 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn missing_busy_status_does_not_authorize_a_pause() {
+        let runner: Runner =
+            serde_json::from_str(r#"{"id":1,"name":"macos-1","status":"online"}"#).unwrap();
+        assert!(runner.busy);
+    }
 
     fn release_response(status: &str, body: &str) -> (String, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

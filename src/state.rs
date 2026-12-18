@@ -22,6 +22,8 @@ pub(crate) struct StateFile {
     #[serde(default)]
     pub(crate) golden_fingerprint: String,
     pub(crate) started_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pause_reason: Option<String>,
 }
 
 /// Return the state file path for runner `name`.

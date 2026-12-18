@@ -7,5 +7,5 @@
 pub mod fleet;
 pub mod runner;
 
-pub use fleet::{FleetConfig, Reserve};
+pub use fleet::{FleetConfig, HostSection, Reserve};
 pub use runner::{runner_names, Kind, RunnerGroup};

@@ -27,7 +27,7 @@ fn default_reserve_mem() -> u32 {
 }
 
 fn default_reserve_disk() -> u32 {
-    15
+    64
 }
 
 impl Default for Reserve {
@@ -40,10 +40,25 @@ impl Default for Reserve {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 pub struct HostSection {
     #[serde(default)]
     pub reserve: Reserve,
+    #[serde(default = "default_pause_on_battery")]
+    pub pause_on_battery: bool,
+}
+
+fn default_pause_on_battery() -> bool {
+    true
+}
+
+impl Default for HostSection {
+    fn default() -> Self {
+        Self {
+            reserve: Reserve::default(),
+            pause_on_battery: default_pause_on_battery(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

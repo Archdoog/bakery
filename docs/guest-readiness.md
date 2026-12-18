@@ -1,9 +1,10 @@
 # Guest readiness
 
 Both platforms check readiness before runner registration.
-Before Bakery clones an ephemeral macOS runner, it checks free space on the Tart VM volume.
-Set `host.reserve.disk_gb` to the minimum free space in GiB. The default is 15 GiB.
-Jobs can use more space after admission.
+Before Bakery clones or starts a runner, it checks free space on the Tart VM volume.
+Set `host.reserve.disk_gb` to the minimum free space in GiB. The default is 64 GiB.
+The watcher also drains runners on low disk space or battery power before stopping idle VMs.
+Jobs can use more space after admission and during draining.
 
 Each guest must report the configured CPU count.
 macOS also checks physical memory against the configured allocation.
