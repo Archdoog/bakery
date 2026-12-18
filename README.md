@@ -54,6 +54,10 @@ Set `host.reserve.disk_gb` to change the free-space threshold in GiB, or zero to
 Both conditions must clear before automatic admission resumes. `--force` does not bypass these watcher checks.
 If a policy check fails, the watcher leaves existing VMs unchanged and retries without starting replacements.
 An active job can still exhaust host space or battery while draining. Keep additional headroom on hosts with other workloads.
+The 64 GiB default exceeds the observed 16–29 GiB image growth in the local incident, but it does not reserve disk blocks.
+Concurrent host writes can consume that headroom. Choose a higher threshold for hosts with large builds or other workloads.
+Diagnostic collection stops after 30 seconds. Failed collection does not create a completed archive and does not block VM cleanup.
+A full host volume can still prevent evidence retention.
 Manual `up` does not apply the battery policy, but checks disk space before cloning or starting a VM.
 
 ## Update, reset, and stop
