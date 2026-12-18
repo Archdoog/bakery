@@ -51,6 +51,8 @@ pub enum ProvisionError {
         #[source]
         source: io::Error,
     },
+    #[error("Diagnostic collection from {host} exceeded its time limit.")]
+    ArchiveTimeout { host: String },
     #[error("SSH to {host} never came up after {after_s}s")]
     Timeout { host: String, after_s: u64 },
 }
@@ -229,6 +231,28 @@ fn ssh_run(password: &str, dest: &str, cmd: &str) -> Result<()> {
     Ok(())
 }
 
+fn wait_for_archive(
+    child: &mut std::process::Child,
+    host: &str,
+    timeout: Duration,
+) -> Result<ExitStatus> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().map_err(|source| ProvisionError::Spawn {
+            cmd: "ssh".into(),
+            source,
+        })? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ProvisionError::ArchiveTimeout { host: host.into() });
+        }
+        sleep(Duration::from_millis(100));
+    }
+}
+
 fn scp(password: &str, src: &Path, dest: &str) -> Result<()> {
     let status = guest_command("scp", password)
         .arg(src)
@@ -278,7 +302,7 @@ fn is_shell_safe(b: u8) -> bool {
 /// Copy diagnostics from `host` to `destination` with the guest `user` and `password`.
 ///
 /// # Errors
-/// Returns an error if SSH or the local file operation fails.
+/// Returns an error if collection exceeds 30 seconds, SSH fails, or a local file operation fails.
 pub fn archive_logs(host: &str, user: &str, password: &str, destination: &Path) -> Result<()> {
     let archive_error = |source| ProvisionError::ArchiveFile {
         path: destination.to_path_buf(),
@@ -286,15 +310,16 @@ pub fn archive_logs(host: &str, user: &str, password: &str, destination: &Path) 
     };
     let temp = tempfile::NamedTempFile::new_in(destination.parent().unwrap_or(Path::new(".")))
         .map_err(archive_error)?;
-    let status = guest_command("ssh", password)
+    let mut child = guest_command("ssh", password)
         .arg(format!("{user}@{host}"))
         .arg(ARCHIVE_LOGS_COMMAND)
         .stdout(temp.as_file().try_clone().map_err(archive_error)?)
-        .status()
+        .spawn()
         .map_err(|source| ProvisionError::Spawn {
             cmd: "ssh".into(),
             source,
         })?;
+    let status = wait_for_archive(&mut child, host, Duration::from_secs(30))?;
     if !status.success() {
         return Err(ProvisionError::SshFailed {
             host: host.into(),
@@ -310,6 +335,23 @@ const ARCHIVE_LOGS_COMMAND: &str = r#"set --; for diagnostic_dir in actions-runn
 
 #[cfg(test)]
 mod diagnostic_tests {
+    #[test]
+    fn stalled_collection_is_terminated_and_success_is_preserved() {
+        use super::*;
+        let mut child = Command::new("sh")
+            .args(["-c", "exec sleep 60"])
+            .spawn()
+            .unwrap();
+        assert!(matches!(
+            wait_for_archive(&mut child, "test", Duration::from_millis(1)),
+            Err(ProvisionError::ArchiveTimeout { .. })
+        ));
+        assert!(child.try_wait().unwrap().is_some());
+        let mut child = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+        assert!(wait_for_archive(&mut child, "test", Duration::from_secs(2))
+            .unwrap()
+            .success());
+    }
     use super::ARCHIVE_LOGS_COMMAND;
     use std::{fs, process::Command};
 

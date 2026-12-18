@@ -211,6 +211,14 @@ pub fn stop(name: &str) {
     let _ = Command::new("tart").args(["stop", name]).status();
 }
 
+/// Stop VM `name` and report a failed Tart command.
+///
+/// # Errors
+/// Returns an error if Tart cannot stop the VM.
+pub(crate) fn try_stop(name: &str) -> Result<()> {
+    run("stop", ["stop", name])
+}
+
 /// Best-effort delete.
 pub fn delete(name: &str) {
     let _ = Command::new("tart").args(["delete", name]).status();
