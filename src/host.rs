@@ -8,15 +8,15 @@ use thiserror::Error;
 
 use crate::models::{HostSection, Kind, Reserve, RunnerGroup};
 
-/// Return the policy condition that prevents runner admission on `host`, if any.
+/// Return the policy condition that prevents runner admission on `host`, with recovery headroom when `resuming` is true.
 ///
 /// # Errors
 /// Returns an error if disk space or the enabled power source check cannot be read.
-pub(crate) fn pause_reason(host: HostSection) -> Result<Option<String>, Error> {
-    let minimum = host.reserve.disk_gb;
+pub(crate) fn pause_reason(host: HostSection, resuming: bool) -> Result<Option<String>, Error> {
+    let minimum = disk_floor(host, resuming);
     if minimum != 0 {
         let free = available_disk_space()?;
-        if free < u64::from(minimum) * (1 << 30) {
+        if free < minimum * (1 << 30) {
             return Ok(Some(format!(
                 "low disk space ({} GiB available, {minimum} GiB required)",
                 free / (1 << 30)
@@ -38,6 +38,16 @@ pub(crate) fn pause_reason(host: HostSection) -> Result<Option<String>, Error> {
         }
     }
     Ok(None)
+}
+
+fn disk_floor(host: HostSection, resuming: bool) -> u64 {
+    let minimum = u64::from(host.reserve.disk_gb);
+    minimum
+        + if resuming && minimum != 0 {
+            u64::from(host.resume_headroom_gb)
+        } else {
+            0
+        }
 }
 
 /// Return available bytes on the Tart volume, including before its directory exists.
@@ -202,6 +212,18 @@ where
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+
+    #[test]
+    fn recovery_requires_extra_headroom_without_overflow_or_enabling_a_disabled_floor() {
+        let mut host = HostSection::default();
+        assert_eq!(disk_floor(host, false), 64);
+        assert_eq!(disk_floor(host, true), 72);
+        host.reserve.disk_gb = 0;
+        assert_eq!(disk_floor(host, true), 0);
+        host.reserve.disk_gb = u32::MAX;
+        host.resume_headroom_gb = u32::MAX;
+        assert_eq!(disk_floor(host, true), u64::from(u32::MAX) * 2);
+    }
 
     #[test]
     fn power_source_uses_the_header_instead_of_the_charge_state() {
