@@ -8,7 +8,7 @@ use anyhow::Result;
 /// # Errors
 /// Returns an error if a required host, configuration, or service operation fails.
 pub(super) fn run(cfg: &FleetConfig) -> Result<u8> {
-    if let Some(reason) = host::pause_reason(cfg.host)? {
+    if let Some(reason) = host::pause_reason(cfg.host, false)? {
         println!("Host policy paused runner admission: {reason}.");
     }
     let tracked = tracked_state_if_any()?;

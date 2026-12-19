@@ -51,7 +51,9 @@ When AC power and sufficient disk space return, the watcher replaces paused VMs 
 
 Set `host.pause_on_battery: false` to disable the battery check.
 Set `host.reserve.disk_gb` to change the free-space threshold in GiB, or zero to disable the disk check.
-Both conditions must clear before automatic admission resumes. `--force` does not bypass these watcher checks.
+Both conditions must clear before automatic admission resumes.
+Recovery also needs `host.resume_headroom_gb` above the disk floor (8 GiB by default).
+Saved paused-runner state preserves this margin after a watcher restart. Zero disables the additional margin. `--force` does not bypass these watcher checks.
 If a policy check fails, the watcher leaves existing VMs unchanged and retries without starting replacements.
 An active job can still exhaust host space or battery while draining. Keep additional headroom on hosts with other workloads.
 The 64 GiB default exceeds the observed 16–29 GiB image growth in the local incident, but it does not reserve disk blocks.

@@ -46,6 +46,12 @@ pub struct HostSection {
     pub reserve: Reserve,
     #[serde(default = "default_pause_on_battery")]
     pub pause_on_battery: bool,
+    #[serde(default = "default_resume_headroom")]
+    pub resume_headroom_gb: u32,
+}
+
+fn default_resume_headroom() -> u32 {
+    8
 }
 
 fn default_pause_on_battery() -> bool {
@@ -57,6 +63,7 @@ impl Default for HostSection {
         Self {
             reserve: Reserve::default(),
             pause_on_battery: default_pause_on_battery(),
+            resume_headroom_gb: default_resume_headroom(),
         }
     }
 }

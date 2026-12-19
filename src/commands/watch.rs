@@ -50,23 +50,23 @@ pub(super) fn run(
     let mut last_reason = None;
     loop {
         for (group, name) in &targets {
-            let result = host::pause_reason(cfg.host)
-                .map_err(anyhow::Error::from)
-                .and_then(|reason| {
-                    if reason != last_reason {
-                        match &reason {
-                            Some(reason) => {
-                                println!("Host policy paused runner admission: {reason}.")
-                            }
-                            None => println!("Host policy permits runner admission."),
-                        }
-                        last_reason = reason.clone();
+            let result = (|| -> Result<()> {
+                let resuming = last_reason.is_some()
+                    || crate::state::state_read(name)?
+                        .is_some_and(|state| state.pause_reason.is_some());
+                let reason = host::pause_reason(cfg.host, resuming)?;
+                if reason != last_reason {
+                    match &reason {
+                        Some(reason) => println!("Host policy paused runner admission: {reason}."),
+                        None => println!("Host policy permits runner admission."),
                     }
-                    match reason {
-                        Some(reason) => pause(cfg, name, &pat, &reason),
-                        None => bring_up(cfg, group, name, &pat),
-                    }
-                });
+                    last_reason = reason.clone();
+                }
+                match reason {
+                    Some(reason) => pause(cfg, name, &pat, &reason),
+                    None => bring_up(cfg, group, name, &pat),
+                }
+            })();
             if let Err(error) = result {
                 eprintln!("[{name}] {error:#}. The watcher will retry.");
             }
