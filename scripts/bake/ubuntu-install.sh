@@ -5,9 +5,19 @@ set -euo pipefail
 echo ">>> apt base packages"
 sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  apt-transport-https build-essential ca-certificates cmake curl git gpg \
+  apt-transport-https build-essential ca-certificates cmake curl git gpg jq \
   libclang-dev libssl-dev lsb-release pkg-config protobuf-compiler \
   python-is-python3 unzip wget zip
+
+echo ">>> GitHub CLI"
+sudo mkdir -p -m 755 /etc/apt/keyrings
+curl --proto '=https' --tlsv1.2 -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+  | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gh
 
 echo ">>> Temurin JDK 21 (Adoptium apt repo)"
 wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
@@ -65,6 +75,8 @@ java -version 2>&1 | head -1
 node --version
 corepack --version
 python3 --version
+gh --version
+jq --version
 "$HOME/.cargo/bin/rustc" --version
 "$HOME/.cargo/bin/cargo" fmt --version
 "$HOME/.cargo/bin/cargo" clippy --version
