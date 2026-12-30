@@ -25,6 +25,8 @@ corepack --version
 python3 --version
 if [[ "$(uname -s)" == Linux ]]; then
   gh --version
+  gh_fields=$(GH_TOKEN=validation-only gh issue view 1 --repo cli/cli --json 2>&1 || true)
+  [[ "$gh_fields" == *closedByPullRequestsReferences* ]]
   jq --version
 fi
 rustc --version
