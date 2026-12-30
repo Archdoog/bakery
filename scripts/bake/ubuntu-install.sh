@@ -5,7 +5,7 @@ set -euo pipefail
 echo ">>> apt base packages"
 sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  apt-transport-https build-essential ca-certificates cmake curl git gpg \
+  apt-transport-https build-essential ca-certificates cmake curl gh git gpg jq \
   libclang-dev libssl-dev lsb-release pkg-config protobuf-compiler \
   python-is-python3 unzip wget zip
 
@@ -65,6 +65,8 @@ java -version 2>&1 | head -1
 node --version
 corepack --version
 python3 --version
+gh --version
+jq --version
 "$HOME/.cargo/bin/rustc" --version
 "$HOME/.cargo/bin/cargo" fmt --version
 "$HOME/.cargo/bin/cargo" clippy --version

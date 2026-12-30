@@ -23,6 +23,10 @@ python3 /tmp/bakery-cache-java.py --verify
 node --version
 corepack --version
 python3 --version
+if [[ "$(uname -s)" == Linux ]]; then
+  gh --version
+  jq --version
+fi
 rustc --version
 cargo fmt --version
 cargo clippy --version
